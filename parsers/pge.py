@@ -1,9 +1,9 @@
 """Parser implementation for Pacific Gas and Electric (PG&E) PDF statements."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-import re
 
 from models import UnitOfMeasure
 from parsers.base import ParsedBill, ParsedReading, extract_regex
@@ -23,7 +23,6 @@ def can_parse(text: str) -> bool:
         "pge.com",
         "pacific gas and electric",
         "pg&e",
-        "95899-7300",
     )
     return any(identifier in lowered for identifier in identifiers)
 
@@ -56,12 +55,14 @@ def _extract_readings(text: str) -> list[ParsedReading]:
             if unit_raw == "therms"
             else UnitOfMeasure.KWH
         )
+        label = "Electric" if unit == UnitOfMeasure.KWH else "Gas"
 
         readings.append(
             ParsedReading(
                 meter_number=meter_number,
                 usage=Decimal(usage_str),
                 unit_of_measure=unit,
+                meter_label=label,
             )
         )
 

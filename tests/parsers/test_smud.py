@@ -59,11 +59,13 @@ def test_smud_parse_extracts_bill_and_readings() -> None:
             meter_number="4444444",
             usage=Decimal("739"),
             unit_of_measure=UnitOfMeasure.KWH,
+            meter_label="Grid Consumption"
         ),
         ParsedReading(
             meter_number="2222222",
             usage=Decimal("355"),
             unit_of_measure=UnitOfMeasure.KWH,
+            meter_label="Solar Generation"
         ),
     ]
 

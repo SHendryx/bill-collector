@@ -72,6 +72,7 @@ def test_pge_parse_extracts_bill_and_readings() -> None:
             meter_number="55555555",
             usage=Decimal("32.000000"),
             unit_of_measure=UnitOfMeasure.THERMS,
+            meter_label="Gas",
         )
     ]
 

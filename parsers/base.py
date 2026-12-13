@@ -1,10 +1,10 @@
 """Defines intermediate data structures, parser protocol, and regex helpers for PDF bills."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-import re
 from typing import Protocol
 
 from models import UnitOfMeasure
@@ -17,6 +17,7 @@ class ParsedReading:
     meter_number: str
     usage: Decimal
     unit_of_measure: UnitOfMeasure = UnitOfMeasure.KWH
+    meter_label: str | None = None
 
 
 @dataclass
