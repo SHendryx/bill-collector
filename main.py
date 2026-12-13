@@ -5,16 +5,38 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+from categorizer import (
+    inspect_category_transactions,
+    list_all_categories,
+    preview_matching_transactions,
+    recategorize_by_ids,
+    recategorize_by_keyword,
+)
 from dashboard import render_cashflow_dashboard, render_dashboard
 from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
 from tx_importer import process_csv_paths
-from categorizer import (
-    list_all_categories,
-    preview_matching_transactions,
-    recategorize_by_keyword,
-)
+
+
+def _menu_inspect_category(db_path: Path) -> None:
+    """List categories and display transactions for a chosen category.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- INSPECT CATEGORY TRANSACTIONS ---")
+    with closing(get_connection(db_path)) as conn:
+        list_all_categories(conn)
+        while True:
+            query = _prompt_with_default(
+                "Enter category name/keyword to inspect (or press Enter to return)"
+            )
+            if not query or query.lower() in {"q", "quit", "cancel", "back"}:
+                break
+            limit_str = _prompt_with_default("Max rows to display", "50")
+            limit = int(limit_str) if limit_str.isdigit() else 50
+            inspect_category_transactions(conn, query, limit=limit)
 
 
 def _prompt_with_default(prompt: str, default: str = "") -> str:
@@ -142,8 +164,47 @@ def _menu_manage_meters(db_path: Path) -> None:
                 set_meter_label(conn, meter_num, label)
 
 
+def _parse_row_selection(selection: str, max_index: int) -> list[int] | None:
+    """Parse a user row selection string into 1-based indices.
+
+    Supports 'all', comma-separated numbers, and hyphenated ranges (e.g., '1, 3, 5-8').
+
+    Args:
+        selection: Raw user input string.
+        max_index: Maximum valid 1-based row number.
+
+    Returns:
+        Sorted list of selected 1-based indices, or None if invalid.
+    """
+    cleaned = selection.strip().lower()
+    if cleaned == "all":
+        return list(range(1, max_index + 1))
+
+    chosen: set[int] = set()
+    for part in cleaned.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        if "-" in token:
+            bounds = token.split("-", maxsplit=1)
+            if not (bounds[0].strip().isdigit() and bounds[1].strip().isdigit()):
+                return None
+            start, end = int(bounds[0].strip()), int(bounds[1].strip())
+            if start < 1 or end > max_index or start > end:
+                return None
+            chosen.update(range(start, end + 1))
+        elif token.isdigit():
+            num = int(token)
+            if num < 1 or num > max_index:
+                return None
+            chosen.add(num)
+        else:
+            return None
+
+    return sorted(chosen) if chosen else None
+
 def _menu_recategorize(db_path: Path) -> None:
-    """Interactive workflow to preview and recategorize transactions by keyword.
+    """Interactive workflow to preview and recategorize all or selected transactions.
 
     Args:
         db_path: Path to the SQLite database file.
@@ -164,32 +225,47 @@ def _menu_recategorize(db_path: Path) -> None:
             return
 
         print(f"\nFound {len(matches)} matching transaction(s):")
-        for row in matches[:12]:
+        for idx, row in enumerate(matches, start=1):
             print(
-                f"  {row['transaction_date']} | ${abs(row['amount']):,.2f} | "
-                f"[{row['current_category']}] -> {row['description'][:50]}"
+                f"  [{idx:>2}] {row['transaction_date']} | ${abs(row['amount']):>8,.2f} | "
+                f"[{row['current_category']}] -> {row['description'][:46]}"
             )
-        if len(matches) > 12:
-            print(f"  ... and {len(matches) - 12} more.")
+
+        selection_raw = _prompt_with_default(
+            "\nSelect rows to update ('all', e.g. '1, 3, 5-8', or Enter to cancel)"
+        )
+        if not selection_raw or selection_raw.lower() in {"q", "quit", "cancel"}:
+            print("[INFO] Recategorization canceled.")
+            return
+
+        selected_indices = _parse_row_selection(selection_raw, len(matches))
+        if selected_indices is None:
+            print(f"[ERR] Invalid selection. Enter 'all' or numbers between 1 and {len(matches)}.")
+            return
 
         new_cat = _prompt_with_default(
-            "\nEnter new category name (or press Enter to cancel)"
+            "Enter new category name (or press Enter to cancel)"
         )
         if not new_cat or new_cat.lower() in {"q", "quit", "cancel"}:
             print("[INFO] Recategorization canceled.")
             return
 
+        is_all = len(selected_indices) == len(matches)
         if not _prompt_yes_no(
-            f"Update all {len(matches)} transaction(s) to '{new_cat}'?",
+            f"Update {len(selected_indices)} selected transaction(s) to '{new_cat}'?",
             default=False,
         ):
             print("[INFO] Recategorization canceled.")
             return
 
-        save_rule = _prompt_yes_no(
-            "Save this keyword rule for future imports?", default=True
-        )
-        recategorize_by_keyword(conn, keyword, new_cat, save_rule=save_rule)
+        if is_all:
+            save_rule = _prompt_yes_no(
+                "Save this keyword rule for future imports?", default=True
+            )
+            recategorize_by_keyword(conn, keyword, new_cat, save_rule=save_rule)
+        else:
+            selected_ids = [int(matches[i - 1]["id"]) for i in selected_indices]
+            recategorize_by_ids(conn, selected_ids, new_cat)
 
 
 def run_interactive_menu(db_path: Path) -> None:
@@ -209,12 +285,13 @@ def run_interactive_menu(db_path: Path) -> None:
         print("  [2] Import Bank / Credit Card CSV")
         print("  [3] View Utility & Bill Dashboard")
         print("  [4] View Bank Cash Flow & Categories")
-        print("  [5] List / Label Utility Meters")
+        print("  [5] Inspect Category Transactions")
         print("  [6] Recategorize Transactions")
-        print("  [7] Exit")
+        print("  [7] List / Label Utility Meters")
+        print("  [8] Exit")
         print("=" * 54)
 
-        choice = input("Select an option [1-7]: ").strip()
+        choice = input("Select an option [1-8]: ").strip()
 
         if choice == "1":
             _menu_import_bills(db_path)
@@ -225,14 +302,16 @@ def run_interactive_menu(db_path: Path) -> None:
         elif choice == "4":
             _menu_view_cashflow(db_path)
         elif choice == "5":
-            _menu_manage_meters(db_path)
+            _menu_inspect_category(db_path)
         elif choice == "6":
             _menu_recategorize(db_path)
         elif choice == "7":
+            _menu_manage_meters(db_path)
+        elif choice == "8":
             print("Exiting Bill Collector. Goodbye!")
             break
         else:
-            print("[WARN] Invalid selection. Please enter a number from 1 to 7.")
+            print("[WARN] Invalid selection. Please enter a number from 1 to 8.")
 
         input("\nPress Enter to return to the Main Menu...")
 
