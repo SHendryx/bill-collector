@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from db import DEFAULT_DB_PATH, get_connection, init_db
-from db.categories import get_or_create_category, list_categories
+from db.categories import get_or_create_category
 
 
 def list_all_categories(conn: sqlite3.Connection) -> None:
@@ -38,6 +38,90 @@ def list_all_categories(conn: sqlite3.Connection) -> None:
         tag = " [Transfer]" if row["is_transfer"] else ""
         print(f"  {row['name']}{tag} ({row['tx_count']} txns)")
     print()
+
+
+def inspect_category_transactions(
+    conn: sqlite3.Connection, category_query: str, limit: int = 50
+) -> None:
+    """Display an aligned table of transactions belonging to a matching category.
+
+    Args:
+        conn: Active SQLite database connection.
+        category_query: Exact or partial case-insensitive category name to inspect.
+        limit: Maximum number of transactions to display (default: 50).
+    """
+    cleaned = category_query.strip()
+    if not cleaned:
+        print("[INFO] No category entered.")
+        return
+
+    rows = conn.execute(
+        """
+        SELECT
+            t.transaction_date AS "transaction_date [DATE]",
+            COALESCE(c.name, 'Uncategorized') AS category_name,
+            t.description AS description,
+            t.amount AS "amount [DECIMAL]",
+            bl.name AS linked_biller
+        FROM transactions t
+        LEFT JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bills b ON t.bill_id = b.id
+        LEFT JOIN accounts ba ON b.account_id = ba.id
+        LEFT JOIN billers bl ON ba.biller_id = bl.id
+        WHERE LOWER(COALESCE(c.name, 'Uncategorized')) LIKE LOWER(?)
+        ORDER BY t.transaction_date DESC, t.id DESC
+        """,
+        (f"%{cleaned}%",),
+    ).fetchall()
+
+    if not rows:
+        print(f"[INFO] No transactions found for category matching '{cleaned}'.")
+        return
+
+    total_amount = sum((row["amount"] for row in rows), start=0)
+    shown_rows = rows[:limit]
+
+    headers = ["Date", "Category", "Description", "Amount", "Linked Bill"]
+    table_rows: list[list[str]] = []
+    for row in shown_rows:
+        amt = row["amount"]
+        sign = "+" if amt >= 0 else "-"
+        desc = row["description"]
+        if len(desc) > 48:
+            desc = desc[:45] + "..."
+        table_rows.append(
+            [
+                str(row["transaction_date"]),
+                row["category_name"],
+                desc,
+                f"{sign}${abs(amt):,.2f}",
+                row["linked_biller"] or "-",
+            ]
+        )
+
+    widths = [len(h) for h in headers]
+    for tr in table_rows:
+        for idx, cell in enumerate(tr):
+            widths[idx] = max(widths[idx], len(cell))
+
+    def fmt(cells: list[str]) -> str:
+        parts = [
+            cell.rjust(widths[i]) if i == 3 else cell.ljust(widths[i])
+            for i, cell in enumerate(cells)
+        ]
+        return "  " + " | ".join(parts)
+
+    print(f"\n=== TRANSACTIONS IN CATEGORY '{cleaned}' ({len(rows)} total) ===")
+    print(fmt(headers))
+    print("  " + "-+-".join("-" * w for w in widths))
+    for tr in table_rows:
+        print(fmt(tr))
+
+    if len(rows) > limit:
+        print(f"\n  (Showing {limit} of {len(rows)} matching transactions)")
+
+    net_sign = "+" if total_amount >= 0 else "-"
+    print(f"\n  Net Category Total ({len(rows)} txns): {net_sign}${abs(total_amount):,.2f}\n")
 
 def preview_matching_transactions(
     conn: sqlite3.Connection, keyword: str
@@ -117,9 +201,47 @@ def recategorize_by_keyword(
         f"to '{target_cat.name}'."
     )
     if save_rule:
-        print(f"[OK] Saved auto-categorization rule for future imports.")
+        print("[OK] Saved auto-categorization rule for future imports.")
 
     return updated_count
+
+
+def recategorize_by_ids(
+    conn: sqlite3.Connection,
+    transaction_ids: list[int],
+    new_category_name: str,
+) -> int:
+    """Update category_id for a specific list of transaction primary keys.
+
+    Does not create a keyword rule since only selected rows are being updated.
+
+    Args:
+        conn: Active SQLite database connection.
+        transaction_ids: List of transactions.id integers to update.
+        new_category_name: Target category name (created if it does not yet exist).
+
+    Returns:
+        The number of transaction rows updated.
+    """
+    if not transaction_ids:
+        return 0
+
+    with conn:
+        target_cat = get_or_create_category(conn, new_category_name.strip())
+        assert target_cat.id is not None
+
+        placeholders = ", ".join("?" for _ in transaction_ids)
+        cursor = conn.execute(
+            f"UPDATE transactions SET category_id = ? WHERE id IN ({placeholders})",
+            [target_cat.id, *transaction_ids],
+        )
+        updated_count = cursor.rowcount
+
+    print(
+        f"[OK] Updated {updated_count} selected transaction(s) to '{target_cat.name}'."
+    )
+    return updated_count
+
 
 def resolve_category_override(
     conn: sqlite3.Connection, description: str
@@ -175,11 +297,19 @@ def main() -> None:
         action="store_true",
         help="Update existing records without saving a rule for future imports.",
     )
+    parser.add_argument(
+        "--inspect",
+        type=str,
+        default=None,
+        help="List all transactions under a matching category name (e.g., 'Utilities/Phone').",
+    )
     args = parser.parse_args()
 
     init_db(args.db)
     with closing(get_connection(args.db)) as conn:
-        if args.keyword and args.category:
+        if args.inspect:
+            inspect_category_transactions(conn, args.inspect)
+        elif args.keyword and args.category:
             recategorize_by_keyword(
                 conn,
                 args.keyword,
