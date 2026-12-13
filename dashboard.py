@@ -10,7 +10,10 @@ from db.analytics import (
     get_annual_spending_by_biller,
     get_annual_usage_by_meter,
     get_meter_usage_and_unit_cost,
+    get_monthly_cash_flow,
     get_monthly_spending_summary,
+    get_recent_transactions,
+    get_spending_by_category,
     get_yoy_monthly_spending,
 )
 
@@ -205,10 +208,79 @@ def render_dashboard(
     print()
 
 
+def render_cashflow_dashboard(
+    db_path: Path,
+    year_filter: str | None = None,
+    category_filter: str | None = None,
+    recent_limit: int = 20,
+) -> None:
+    """Query transaction analytics and print cash-flow, category, and ledger tables.
+
+    Args:
+        db_path: Path to the SQLite database file.
+        year_filter: Optional 4-digit year string (e.g., '2025') to filter rows.
+        category_filter: Optional substring filter for recent transactions by category.
+        recent_limit: Maximum number of rows shown in recent transactions.
+    """
+    with closing(get_connection(db_path)) as conn:
+        cashflow = get_monthly_cash_flow(conn, year_filter=year_filter)
+        categories = get_spending_by_category(conn, year_filter=year_filter)
+        recent_txs = get_recent_transactions(
+            conn, limit=recent_limit, category_filter=category_filter
+        )
+
+    _print_table(
+        "=== MONTHLY CASH FLOW (INCOME VS. EXPENSES) ===",
+        ["Month", "Income", "Expenses", "Net Cash Flow"],
+        [
+            [
+                r.year_month,
+                f"${r.income:,.2f}",
+                f"${r.expenses:,.2f}",
+                f"{'+' if r.net_cash_flow >= 0 else '-'}${abs(r.net_cash_flow):,.2f}",
+            ]
+            for r in cashflow
+        ],
+        right_align={1, 2, 3},
+    )
+
+    _print_table(
+        "=== SPENDING BY CATEGORY ===",
+        ["Category", "Txns", "Total Spent", "% of Spend"],
+        [
+            [
+                r.category_name,
+                str(r.tx_count),
+                f"${r.total_spent:,.2f}",
+                f"{r.pct_of_spend:.1f}%",
+            ]
+            for r in categories
+        ],
+        right_align={1, 2, 3},
+    )
+
+    _print_table(
+        f"=== RECENT TRANSACTIONS (LAST {recent_limit}) ===",
+        ["Date", "Category", "Description", "Amount", "Linked Bill"],
+        [
+            [
+                str(r.transaction_date),
+                r.category_name,
+                r.description[:42] + "..." if len(r.description) > 45 else r.description,
+                f"{'+' if r.amount >= 0 else '-'}${abs(r.amount):,.2f}",
+                r.linked_biller or "-",
+            ]
+            for r in recent_txs
+        ],
+        right_align={3},
+    )
+    print()
+
+
 def main() -> None:
-    """Parse CLI arguments and display the utility billing dashboard."""
+    """Parse CLI arguments and display the utility billing or cash-flow dashboard."""
     parser = argparse.ArgumentParser(
-        description="Display formatted utility spending and usage analytics."
+        description="Display formatted utility spending, usage, and cash-flow analytics."
     )
     parser.add_argument(
         "--db",
@@ -217,30 +289,50 @@ def main() -> None:
         help=f"Path to SQLite database file (default: {DEFAULT_DB_PATH}).",
     )
     parser.add_argument(
+        "--cashflow",
+        action="store_true",
+        help="Display bank cash-flow, category spending, and recent transactions.",
+    )
+    parser.add_argument(
         "--year",
         type=str,
         default=None,
-        help="Filter results to a specific 4-digit year (e.g., 2026).",
+        help="Filter results to a specific 4-digit year (e.g., 2025, 2026).",
     )
     parser.add_argument(
         "--biller",
         type=str,
         default=None,
-        help="Filter results to a single biller (e.g., SMUD, PG&E).",
+        help="Filter utility dashboard to a single biller (e.g., SMUD, PG&E).",
+    )
+    parser.add_argument(
+        "--category",
+        type=str,
+        default=None,
+        help="Filter cash-flow transactions by category substring (e.g., Food, Utilities).",
     )
     parser.add_argument(
         "--limit",
         type=int,
         default=12,
-        help="Number of recent rows to show in monthly/bill tables (default: 12).",
+        help="Number of recent rows to display (default: 12).",
     )
     args = parser.parse_args()
-    render_dashboard(
-        args.db,
-        year_filter=args.year,
-        biller_filter=args.biller,
-        recent_limit=args.limit,
-    )
+
+    if args.cashflow:
+        render_cashflow_dashboard(
+            args.db,
+            year_filter=args.year,
+            category_filter=args.category,
+            recent_limit=args.limit,
+        )
+    else:
+        render_dashboard(
+            args.db,
+            year_filter=args.year,
+            biller_filter=args.biller,
+            recent_limit=args.limit,
+        )
 
 
 if __name__ == "__main__":
