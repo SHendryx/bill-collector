@@ -1,9 +1,9 @@
 """Parser implementation for Xfinity (Comcast) PDF billing statements."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-import re
 
 from parsers.base import ParsedBill
 

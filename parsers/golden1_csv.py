@@ -1,12 +1,13 @@
 """Parser implementation for Golden 1 Credit Union CSV transaction exports."""
 
-from collections import Counter
 import csv
+import hashlib
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-import hashlib
 from pathlib import Path
+
 
 @dataclass(frozen=True)
 class ParsedTransaction:

@@ -1,11 +1,11 @@
 """CSV transaction import pipeline, category manager, and automatic bill linker."""
 
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
-import sqlite3
 
 from db import get_connection, init_db
 from db.categories import create_category, get_category_by_name

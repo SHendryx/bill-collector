@@ -1,6 +1,7 @@
 """Defines the Account model for bill collection."""
+
 from dataclasses import dataclass
-from typing import Optional
+
 
 @dataclass(kw_only=True)
 class Account:
