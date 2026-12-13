@@ -101,6 +101,7 @@ def test_chwd_parse_legacy_format() -> None:
             meter_number="44444444",
             usage=Decimal("53"),
             unit_of_measure=UnitOfMeasure.CCF,
+            meter_label="Domestic Water",
         )
     ]
 
@@ -123,6 +124,7 @@ def test_chwd_parse_new_xpress_format() -> None:
             meter_number="44444444",
             usage=Decimal("91"),
             unit_of_measure=UnitOfMeasure.CCF,
+            meter_label="Domestic Water",
         )
     ]
 

@@ -1,9 +1,9 @@
 """Parser implementation for Sacramento Municipal Utility District (SMUD) PDF bills."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-import re
 
 from models import UnitOfMeasure
 from parsers.base import ParsedBill, ParsedReading, extract_regex
@@ -39,11 +39,13 @@ def _extract_readings(text: str) -> list[ParsedReading]:
     for match in pattern.finditer(text):
         meter_number = match.group(1).strip()
         usage_str = match.group(2).replace(",", "")
+        label = "Solar Generation" if match.group(3).lower() == "generation" else "Grid Consumption"
         readings.append(
             ParsedReading(
                 meter_number=meter_number,
                 usage=Decimal(usage_str),
                 unit_of_measure=UnitOfMeasure.KWH,
+                meter_label = label,
             )
         )
 
