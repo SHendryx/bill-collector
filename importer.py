@@ -3,7 +3,7 @@
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pymupdf
@@ -13,7 +13,7 @@ from db.accounts import create_account, list_accounts
 from db.billers import create_biller, list_billers
 from db.bills import create_bill, get_bill_by_hash
 from db.meter_readings import create_reading
-from db.meters import create_meter, list_meters
+from db.meters import create_meter, list_meters, update_meter
 from models import Account, Bill, Biller, Meter, MeterReading, UnitOfMeasure
 from parsers import compute_file_hash, parse_bill_pdf
 from parsers.base import ParsedBill
@@ -148,32 +148,39 @@ def get_or_create_meter(
     meter_number: str,
     account_id: int,
     unit_of_measure: UnitOfMeasure,
+    label: str | None = None,
 ) -> Meter:
-    """Fetch an existing Meter by its unique number or insert a new one.
-
-    Searches across all accounts because meters.number is globally unique and
-    physical meters persist even when a utility issues a new account number.
+    """Fetch an existing Meter by unique number, updating account_id or label if needed.
 
     Args:
         conn: Active SQLite database connection.
         meter_number: Utility meter serial or identifier number.
-        account_id: Foreign key id of the parent Account if creating a new meter.
+        account_id: Foreign key id of the active Account on the current bill.
         unit_of_measure: UnitOfMeasure enum for the meter's readings.
+        label: Optional human-readable description for the meter.
 
     Returns:
         The existing or newly created Meter instance with a valid id.
     """
     for meter in list_meters(conn):
         if meter.number == meter_number:
+            new_label = label if (meter.label is None and label is not None) else meter.label
+            if meter.account_id != account_id or new_label != meter.label:
+                updated = replace(meter, account_id=account_id, label=new_label)
+                update_meter(conn, updated)
+                return updated
             return meter
+
     return create_meter(
         conn,
         Meter(
             number=meter_number,
+            label=label,
             account_id=account_id,
             unit_of_measure=unit_of_measure,
         ),
     )
+
 
 
 def save_parsed_bill(conn: sqlite3.Connection, parsed: ParsedBill) -> Bill:
@@ -211,6 +218,7 @@ def save_parsed_bill(conn: sqlite3.Connection, parsed: ParsedBill) -> Bill:
             reading.meter_number,
             account.id,
             reading.unit_of_measure,
+            label=reading.meter_label,
         )
         assert meter.id is not None
         create_reading(
