@@ -1,9 +1,9 @@
 """Parser implementation for Citrus Heights Water District (CHWD) PDF statements."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-import re
 
 from models import UnitOfMeasure
 from parsers.base import ParsedBill, ParsedReading
@@ -74,6 +74,7 @@ def _extract_readings(text: str) -> list[ParsedReading]:
                 meter_number=meter_number,
                 usage=Decimal(usage_str),
                 unit_of_measure=UnitOfMeasure.CCF,
+                meter_label="Domestic Water",
             )
         )
 
