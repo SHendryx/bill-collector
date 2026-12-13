@@ -38,6 +38,26 @@ def get_category_by_name(conn: sqlite3.Connection, name: str) -> Category | None
     ).fetchone()
     return row_to_category(row) if row else None
 
+
+def get_or_create_category(conn: sqlite3.Connection, name: str) -> Category:
+    """Fetch an existing Category by name or create one with transfer auto-detection.
+
+    Args:
+        conn: Active SQLite database connection.
+        name: Category label (e.g., 'Utilities/Gas and Electric', 'Transfer').
+
+    Returns:
+        The existing or newly created Category instance with a valid id.
+    """
+    existing = get_category_by_name(conn, name)
+    if existing is not None:
+        return existing
+
+    lowered = name.lower()
+    is_transfer = "transfer" in lowered or "credit card payment" in lowered
+    return create_category(conn, Category(name=name, is_transfer=is_transfer))
+
+
 def list_categories(conn: sqlite3.Connection) -> list[Category]:
     """Retrieve all categories ordered alphabetically by name.
 

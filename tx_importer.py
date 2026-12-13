@@ -7,8 +7,9 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from categorizer import resolve_category_override
 from db import get_connection, init_db
-from db.categories import create_category, get_category_by_name
+from db.categories import get_or_create_category
 from db.transactions import create_transaction, get_transaction_by_hash
 from importer import get_or_create_account, get_or_create_biller
 from models import Category, Transaction
@@ -56,23 +57,6 @@ class TxImportReport:
         lines.append("=" * 60)
         return "\n".join(lines)
 
-def get_or_create_category(conn: sqlite3.Connection, name: str) -> Category:
-    """Fetch an existing Category by name or create one with transfer auto-detection.
-
-    Args:
-        conn: Active SQLite database connection.
-        name: Category label (e.g., 'Utilities/Gas and Electric', 'Transfer').
-
-    Returns:
-        The existing or newly created Category instance with a valid id.
-    """
-    existing = get_category_by_name(conn, name)
-    if existing is not None:
-        return existing
-
-    lowered = name.lower()
-    is_transfer = "transfer" in lowered or "credit card payment" in lowered
-    return create_category(conn, Category(name=name, is_transfer=is_transfer))
 
 def _detect_biller_name(description: str) -> str | None:
     """Match a bank transaction description against known utility/mortgage keywords.
@@ -167,8 +151,8 @@ def import_csv_file(
             account = get_or_create_account(conn, tx.account_number, institution.id)
             assert account.id is not None
 
-            category_id: int | None = None
-            if tx.category_name:
+            category_id: int | None = resolve_category_override(conn, tx.description)
+            if category_id is None and tx.category_name:
                 cat = get_or_create_category(conn, tx.category_name)
                 category_id = cat.id
 
