@@ -1,6 +1,7 @@
 """Defines the Biller model for energy consumption billing."""
+
 from dataclasses import dataclass
-from typing import Optional
+
 
 @dataclass(kw_only=True)
 class Biller:

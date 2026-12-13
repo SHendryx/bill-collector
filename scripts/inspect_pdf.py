@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+
 import pymupdf
 
 from parsers import _is_garbled_text

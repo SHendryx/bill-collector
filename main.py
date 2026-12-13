@@ -1,14 +1,15 @@
 """Interactive DOS-style menu and CLI entry point for the Bill Collector application."""
 
 import argparse
+import sys
 from contextlib import closing
 from pathlib import Path
-import sys
-from tx_importer import process_csv_paths
+
 from dashboard import render_dashboard
 from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
+from tx_importer import process_csv_paths
 
 
 def _prompt_with_default(prompt: str, default: str = "") -> str:

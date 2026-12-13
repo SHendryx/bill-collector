@@ -1,9 +1,9 @@
 """Unit and integration tests for the Golden 1 Credit Union CSV parser and importer."""
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-import sqlite3
 
 from db.accounts import create_account
 from db.billers import create_biller

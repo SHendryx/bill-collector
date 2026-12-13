@@ -1,4 +1,5 @@
 """Defines the MeterReading model for utility meter readings."""
+
 from dataclasses import dataclass
 from decimal import Decimal
 
