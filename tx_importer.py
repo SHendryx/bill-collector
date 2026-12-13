@@ -12,8 +12,9 @@ from db import get_connection, init_db
 from db.categories import get_or_create_category
 from db.transactions import create_transaction, get_transaction_by_hash
 from importer import get_or_create_account, get_or_create_biller
-from models import Category, Transaction
-from parsers.golden1_csv import ParsedTransaction, can_parse_csv, parse_golden1_csv
+from models import Transaction
+from parsers import citi_costco_csv, golden1_csv
+from parsers.csv_base import CsvParser, ParsedTransaction
 
 # Maps lowercase substrings found in bank ACH descriptions to billers.name in SQLite
 BILLER_KEYWORDS: dict[str, str] = {
@@ -28,6 +29,11 @@ BILLER_KEYWORDS: dict[str, str] = {
     "xfinity": "Xfinity",
     "comcast": "Xfinity",
 }
+
+AVAILABLE_CSV_PARSERS: list[CsvParser] = [
+    golden1_csv,
+    citi_costco_csv,
+]
 
 @dataclass
 class TxImportReport:
@@ -133,11 +139,14 @@ def import_csv_file(
         csv_path: Path to the .csv file to import.
         report: TxImportReport accumulator updated in-place.
     """
-    if not can_parse_csv(csv_path):
+    matched_parser = next(
+        (p for p in AVAILABLE_CSV_PARSERS if p.can_parse_csv(csv_path)), None
+    )
+    if matched_parser is None:
         report.errors.append(f"{csv_path.name}: Unsupported CSV format.")
         return
 
-    parsed_rows = parse_golden1_csv(csv_path)
+    parsed_rows = matched_parser.parse_csv(csv_path)
 
     with conn:
         for tx in parsed_rows:
