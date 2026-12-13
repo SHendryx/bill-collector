@@ -83,12 +83,18 @@ def parse_golden1_csv(
         account_label = preamble_2[0].strip() if len(preamble_2) >= 1 else "Checking"
         account_number = preamble_2[1].strip() if len(preamble_2) >= 2 else account_label
 
-        # Advance until we hit the column header row
+        # Check preamble rows first, then iterate lazily over reader until header is found
         header: list[str] | None = None
-        for row in [preamble_1, preamble_2, *reader]:
-            if row and row[:4] == ["Date", "Account", "Account Type", "Description"]:
-                header = row
+        for candidate in (preamble_1, preamble_2):
+            if candidate and candidate[:4] == ["Date", "Account", "Account Type", "Description"]:
+                header = candidate
                 break
+
+        if header is None:
+            for row in reader:
+                if row and row[:4] == ["Date", "Account", "Account Type", "Description"]:
+                    header = row
+                    break
 
         if header is None:
             raise ValueError(f"Could not find Golden 1 CSV header in '{csv_path.name}'.")

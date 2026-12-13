@@ -4,7 +4,7 @@ import argparse
 from contextlib import closing
 from pathlib import Path
 import sys
-
+from tx_importer import process_csv_paths
 from dashboard import render_dashboard
 from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
@@ -63,6 +63,21 @@ def _menu_import_bills(db_path: Path) -> None:
     )
 
 
+def _menu_import_csv(db_path: Path) -> None:
+    """Handle interactive prompts for importing bank or credit card CSV files.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- IMPORT BANK / CREDIT CARD CSV ---")
+    path_input = _prompt_with_default(
+        "Enter CSV file or directory path(s)", "./bills/checking"
+    )
+    targets = [Path(p) for p in path_input.split()]
+    process_csv_paths(targets, db_path)
+
+
+
 def _menu_view_dashboard(db_path: Path) -> None:
     """Handle interactive filter prompts and render the spending/usage dashboard.
 
@@ -113,44 +128,55 @@ def run_interactive_menu(db_path: Path) -> None:
         print(f"  Database: {db_path}")
         print("=" * 54)
         print("  [1] Import PDF Bills from Directory")
-        print("  [2] View Spending & Usage Dashboard")
-        print("  [3] List / Label Utility Meters")
-        print("  [4] Exit")
+        print("  [2] Import Bank / Credit Card CSV")
+        print("  [3] View Spending & Usage Dashboard")
+        print("  [4] List / Label Utility Meters")
+        print("  [5] Exit")
+
         print("=" * 54)
 
-        choice = input("Select an option [1-4]: ").strip()
+        choice = input("Select an option [1-5]: ").strip()
 
         if choice == "1":
             _menu_import_bills(db_path)
         elif choice == "2":
-            _menu_view_dashboard(db_path)
+            _menu_import_csv(db_path)
         elif choice == "3":
-            _menu_manage_meters(db_path)
+            _menu_view_dashboard(db_path)
         elif choice == "4":
+            _menu_manage_meters(db_path)
+        elif choice == "5":
             print("Exiting Bill Collector. Goodbye!")
             break
         else:
-            print("[WARN] Invalid selection. Please enter 1, 2, 3, or 4.")
+            print("[WARN] Invalid selection. Please enter 1, 2, 3, 4, or 5.")
 
         input("\nPress Enter to return to the Main Menu...")
 
 
 def main() -> None:
-    """Launch the interactive menu by default, or run batch import if directories are passed."""
+    """Launch the interactive menu by default, or run batch PDF/CSV imports from CLI."""
     parser = argparse.ArgumentParser(
-        description="Bill Collector: Interactive utility bill manager and batch PDF importer."
+        description="Bill Collector: Interactive utility bill & bank transaction manager."
     )
     parser.add_argument(
-        "directories",
+        "targets",
         nargs="*",
         type=Path,
-        help="Optional directories to import directly without opening the interactive menu.",
+        help="Optional PDF directories or .csv files to import directly from CLI.",
+    )
+    parser.add_argument(
+        "--csv",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="One or more bank/credit card .csv files or directories to import.",
     )
     parser.add_argument(
         "-r",
         "--recursive",
         action="store_true",
-        help="Recursively scan subdirectories when running in CLI batch mode.",
+        help="Recursively scan subdirectories when running PDF batch import.",
     )
     parser.add_argument(
         "--db",
@@ -161,24 +187,36 @@ def main() -> None:
     parser.add_argument(
         "--report",
         action="store_true",
-        help="Print a detailed import report when running in CLI batch mode.",
+        help="Print a detailed import report when running PDF batch import.",
     )
     parser.add_argument(
         "--report-file",
         type=Path,
         default=None,
-        help="Optional file path to save the detailed import report.",
+        help="Optional file path to save the detailed PDF import report.",
     )
     args = parser.parse_args()
 
-    if args.directories:
-        process_directories(
-            args.directories,
-            args.db,
-            recursive=args.recursive,
-            show_report=args.report,
-            report_file=args.report_file,
-        )
+    if args.csv or args.targets:
+        csv_targets: list[Path] = list(args.csv or [])
+        pdf_dirs: list[Path] = []
+
+        for target in args.targets:
+            if target.suffix.lower() == ".csv":
+                csv_targets.append(target)
+            else:
+                pdf_dirs.append(target)
+
+        if pdf_dirs:
+            process_directories(
+                pdf_dirs,
+                args.db,
+                recursive=args.recursive,
+                show_report=args.report,
+                report_file=args.report_file,
+            )
+        if csv_targets:
+            process_csv_paths(csv_targets, args.db)
     else:
         try:
             run_interactive_menu(args.db)
