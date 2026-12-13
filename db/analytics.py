@@ -1,9 +1,9 @@
 """Analytical SQL queries and summary dataclasses for utility billing and usage data."""
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
-import sqlite3
+from decimal import ROUND_HALF_UP, Decimal
 
 from models import UnitOfMeasure
 
@@ -66,6 +66,182 @@ class YoYMonthlyComparison:
     month_label: str
     totals_by_year: dict[str, Decimal]
 
+
+@dataclass(frozen=True)
+class CategorySpendSummary:
+    """Represents total spending and transaction count for a single category."""
+
+    category_name: str
+    tx_count: int
+    total_spent: Decimal
+    pct_of_spend: Decimal
+
+@dataclass(frozen=True)
+class MonthlyCashFlow:
+    """Represents monthly income, expenses, and net cash flow excluding transfers."""
+
+    year_month: str
+    income: Decimal
+    expenses: Decimal
+    net_cash_flow: Decimal
+
+@dataclass(frozen=True)
+class TransactionDetail:
+    """Represents a transaction joined with account, category, and linked bill info."""
+
+    transaction_date: date
+    account_number: str
+    category_name: str
+    description: str
+    amount: Decimal
+    linked_biller: str | None
+
+
+def get_spending_by_category(
+    conn: sqlite3.Connection,
+    year_filter: str | None = None,
+) -> list[CategorySpendSummary]:
+    """Summarize total expenses grouped by category, excluding transfers.
+
+    Args:
+        conn: Active SQLite database connection.
+        year_filter: Optional 4-digit year string (e.g., '2025') to filter rows.
+
+    Returns:
+        List of CategorySpendSummary records sorted by highest spend first.
+    """
+    sql = """
+        SELECT
+            COALESCE(c.name, 'Uncategorized') AS category_name,
+            COUNT(t.id) AS tx_count,
+            SUM(ABS(t.amount)) AS "total_spent [DECIMAL]"
+        FROM transactions t
+        LEFT JOIN categories c ON t.category_id = c.id
+        WHERE t.amount < 0
+          AND COALESCE(c.is_transfer, 0) = 0
+    """
+    params: tuple[str, ...] = ()
+    if year_filter:
+        sql += " AND strftime('%Y', t.transaction_date) = ?"
+        params = (year_filter,)
+
+    sql += " GROUP BY category_name ORDER BY SUM(ABS(t.amount)) DESC"
+    rows = conn.execute(sql, params).fetchall()
+
+    grand_total = sum((r["total_spent"] for r in rows), Decimal("0.00"))
+    results: list[CategorySpendSummary] = []
+
+    for row in rows:
+        spent: Decimal = row["total_spent"]
+        pct = (
+            ((spent / grand_total) * Decimal("100")).quantize(
+                Decimal("0.1"), rounding=ROUND_HALF_UP
+            )
+            if grand_total > Decimal("0.00")
+            else Decimal("0.0")
+        )
+        results.append(
+            CategorySpendSummary(
+                category_name=row["category_name"],
+                tx_count=row["tx_count"],
+                total_spent=spent,
+                pct_of_spend=pct,
+            )
+        )
+
+    return results
+
+def get_monthly_cash_flow(
+    conn: sqlite3.Connection,
+    year_filter: str | None = None,
+) -> list[MonthlyCashFlow]:
+    """Calculate monthly income, expenses, and net cash flow excluding transfers.
+
+    Args:
+        conn: Active SQLite database connection.
+        year_filter: Optional 4-digit year string (e.g., '2025') to filter rows.
+
+    Returns:
+        List of MonthlyCashFlow records ordered newest month first.
+    """
+    sql = """
+        SELECT
+            strftime('%Y-%m', t.transaction_date) AS year_month,
+            COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0) AS "income [DECIMAL]",
+            COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount) ELSE 0 END), 0) AS "expenses [DECIMAL]"
+        FROM transactions t
+        LEFT JOIN categories c ON t.category_id = c.id
+        WHERE COALESCE(c.is_transfer, 0) = 0
+    """
+    params: tuple[str, ...] = ()
+    if year_filter:
+        sql += " AND strftime('%Y', t.transaction_date) = ?"
+        params = (year_filter,)
+
+    sql += " GROUP BY year_month ORDER BY year_month DESC"
+    rows = conn.execute(sql, params).fetchall()
+
+    return [
+        MonthlyCashFlow(
+            year_month=row["year_month"],
+            income=row["income"],
+            expenses=row["expenses"],
+            net_cash_flow=row["income"] - row["expenses"],
+        )
+        for row in rows
+    ]
+
+def get_recent_transactions(
+    conn: sqlite3.Connection,
+    limit: int = 20,
+    category_filter: str | None = None,
+) -> list[TransactionDetail]:
+    """Retrieve recent transactions with category names and linked biller info.
+
+    Args:
+        conn: Active SQLite database connection.
+        limit: Maximum number of rows to return.
+        category_filter: Optional case-insensitive substring filter on category name.
+
+    Returns:
+        List of TransactionDetail records sorted newest first.
+    """
+    sql = """
+        SELECT
+            t.transaction_date AS "transaction_date [DATE]",
+            a.number AS account_number,
+            COALESCE(c.name, 'Uncategorized') AS category_name,
+            t.description AS description,
+            t.amount AS "amount [DECIMAL]",
+            bl.name AS linked_biller
+        FROM transactions t
+        JOIN accounts a ON t.account_id = a.id
+        LEFT JOIN categories c ON t.category_id = c.id
+        LEFT JOIN bills b ON t.bill_id = b.id
+        LEFT JOIN accounts ba ON b.account_id = ba.id
+        LEFT JOIN billers bl ON ba.biller_id = bl.id
+    """
+    params: list[str | int] = []
+    if category_filter:
+        sql += " WHERE LOWER(COALESCE(c.name, '')) LIKE LOWER(?)"
+        params.append(f"%{category_filter}%")
+
+    sql += " ORDER BY t.transaction_date DESC, t.id DESC LIMIT ?"
+    params.append(limit)
+
+    rows = conn.execute(sql, params).fetchall()
+    return [
+        TransactionDetail(
+            transaction_date=row["transaction_date"],
+            account_number=row["account_number"],
+            category_name=row["category_name"],
+            description=row["description"],
+            amount=row["amount"],
+            linked_biller=row["linked_biller"],
+        )
+        for row in rows
+    ]
+    
 
 def get_yoy_monthly_spending(
     conn: sqlite3.Connection,

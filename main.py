@@ -5,7 +5,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from dashboard import render_dashboard
+from dashboard import render_cashflow_dashboard, render_dashboard
 from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
@@ -99,6 +99,28 @@ def _menu_view_dashboard(db_path: Path) -> None:
     )
 
 
+def _menu_view_cashflow(db_path: Path) -> None:
+    """Handle interactive filter prompts and render the cash-flow & category dashboard.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- BANK CASH FLOW & SPENDING CATEGORIES ---")
+    year = _prompt_with_default("Filter by 4-digit year (leave blank for all)", "")
+    category = _prompt_with_default(
+        "Filter recent transactions by category (leave blank for all)", ""
+    )
+    limit_str = _prompt_with_default("Max recent transactions to display", "20")
+    limit = int(limit_str) if limit_str.isdigit() else 20
+
+    render_cashflow_dashboard(
+        db_path,
+        year_filter=year or None,
+        category_filter=category or None,
+        recent_limit=limit,
+    )
+
+
 def _menu_manage_meters(db_path: Path) -> None:
     """List registered meters and optionally assign or update a meter label.
 
@@ -130,13 +152,13 @@ def run_interactive_menu(db_path: Path) -> None:
         print("=" * 54)
         print("  [1] Import PDF Bills from Directory")
         print("  [2] Import Bank / Credit Card CSV")
-        print("  [3] View Spending & Usage Dashboard")
-        print("  [4] List / Label Utility Meters")
-        print("  [5] Exit")
-
+        print("  [3] View Utility & Bill Dashboard")
+        print("  [4] View Bank Cash Flow & Categories")
+        print("  [5] List / Label Utility Meters")
+        print("  [6] Exit")
         print("=" * 54)
 
-        choice = input("Select an option [1-5]: ").strip()
+        choice = input("Select an option [1-6]: ").strip()
 
         if choice == "1":
             _menu_import_bills(db_path)
@@ -145,12 +167,14 @@ def run_interactive_menu(db_path: Path) -> None:
         elif choice == "3":
             _menu_view_dashboard(db_path)
         elif choice == "4":
-            _menu_manage_meters(db_path)
+            _menu_view_cashflow(db_path)
         elif choice == "5":
+            _menu_manage_meters(db_path)
+        elif choice == "6":
             print("Exiting Bill Collector. Goodbye!")
             break
         else:
-            print("[WARN] Invalid selection. Please enter 1, 2, 3, 4, or 5.")
+            print("[WARN] Invalid selection. Please enter a number from 1 to 6.")
 
         input("\nPress Enter to return to the Main Menu...")
 
