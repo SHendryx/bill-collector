@@ -10,6 +10,11 @@ from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
 from tx_importer import process_csv_paths
+from categorizer import (
+    list_all_categories,
+    preview_matching_transactions,
+    recategorize_by_keyword,
+)
 
 
 def _prompt_with_default(prompt: str, default: str = "") -> str:
@@ -137,6 +142,56 @@ def _menu_manage_meters(db_path: Path) -> None:
                 set_meter_label(conn, meter_num, label)
 
 
+def _menu_recategorize(db_path: Path) -> None:
+    """Interactive workflow to preview and recategorize transactions by keyword.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- RECATEGORIZE TRANSACTIONS ---")
+    with closing(get_connection(db_path)) as conn:
+        list_all_categories(conn)
+        keyword = _prompt_with_default(
+            "Enter keyword to match (or press Enter to cancel)"
+        )
+        if not keyword or keyword.lower() in {"q", "quit", "cancel"}:
+            print("[INFO] Recategorization canceled.")
+            return
+
+        matches = preview_matching_transactions(conn, keyword)
+        if not matches:
+            print(f"[INFO] No transactions found matching '{keyword}'.")
+            return
+
+        print(f"\nFound {len(matches)} matching transaction(s):")
+        for row in matches[:12]:
+            print(
+                f"  {row['transaction_date']} | ${abs(row['amount']):,.2f} | "
+                f"[{row['current_category']}] -> {row['description'][:50]}"
+            )
+        if len(matches) > 12:
+            print(f"  ... and {len(matches) - 12} more.")
+
+        new_cat = _prompt_with_default(
+            "\nEnter new category name (or press Enter to cancel)"
+        )
+        if not new_cat or new_cat.lower() in {"q", "quit", "cancel"}:
+            print("[INFO] Recategorization canceled.")
+            return
+
+        if not _prompt_yes_no(
+            f"Update all {len(matches)} transaction(s) to '{new_cat}'?",
+            default=False,
+        ):
+            print("[INFO] Recategorization canceled.")
+            return
+
+        save_rule = _prompt_yes_no(
+            "Save this keyword rule for future imports?", default=True
+        )
+        recategorize_by_keyword(conn, keyword, new_cat, save_rule=save_rule)
+
+
 def run_interactive_menu(db_path: Path) -> None:
     """Display the main DOS-style numbered menu loop until the user exits.
 
@@ -155,10 +210,11 @@ def run_interactive_menu(db_path: Path) -> None:
         print("  [3] View Utility & Bill Dashboard")
         print("  [4] View Bank Cash Flow & Categories")
         print("  [5] List / Label Utility Meters")
-        print("  [6] Exit")
+        print("  [6] Recategorize Transactions")
+        print("  [7] Exit")
         print("=" * 54)
 
-        choice = input("Select an option [1-6]: ").strip()
+        choice = input("Select an option [1-7]: ").strip()
 
         if choice == "1":
             _menu_import_bills(db_path)
@@ -171,10 +227,12 @@ def run_interactive_menu(db_path: Path) -> None:
         elif choice == "5":
             _menu_manage_meters(db_path)
         elif choice == "6":
+            _menu_recategorize(db_path)
+        elif choice == "7":
             print("Exiting Bill Collector. Goodbye!")
             break
         else:
-            print("[WARN] Invalid selection. Please enter a number from 1 to 6.")
+            print("[WARN] Invalid selection. Please enter a number from 1 to 7.")
 
         input("\nPress Enter to return to the Main Menu...")
 
