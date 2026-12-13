@@ -2,7 +2,16 @@
 
 import sqlite3
 
-from models import Account, Bill, Biller, Meter, MeterReading, UnitOfMeasure
+from models import (
+    Account,
+    Bill,
+    Biller,
+    Category,
+    Meter,
+    MeterReading,
+    Transaction,
+    UnitOfMeasure,
+)
 
 
 def row_to_biller(row: sqlite3.Row) -> Biller:
@@ -68,4 +77,41 @@ def row_to_meter_reading(row: sqlite3.Row) -> MeterReading:
         meter_id=row["meter_id"],
         bill_id=row["bill_id"],
         usage=row["usage"],
+    )
+
+
+def row_to_category(row: sqlite3.Row) -> Category:
+    """Convert a SQLite row from the categories table into a Category dataclass.
+
+    Args:
+        row: A sqlite3.Row retrieved from the categories table.
+
+    Returns:
+        A populated Category instance.
+    """
+    return Category(
+        id=row["id"],
+        name=row["name"],
+        is_transfer=bool(row["is_transfer"]),
+    )
+
+
+def row_to_transaction(row: sqlite3.Row) -> Transaction:
+    """Convert a SQLite row from the transactions table into a Transaction dataclass.
+
+    Args:
+        row: A sqlite3.Row retrieved from the transactions table.
+
+    Returns:
+        A populated Transaction instance.
+    """
+    return Transaction(
+        id=row["id"],
+        account_id=row["account_id"],
+        transaction_date=row["transaction_date"],
+        description=row["description"],
+        amount=row["amount"],
+        category_id=row["category_id"],
+        bill_id=row["bill_id"],
+        transaction_hash=row["transaction_hash"],
     )
