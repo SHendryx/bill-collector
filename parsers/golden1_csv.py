@@ -1,48 +1,13 @@
 """Parser implementation for Golden 1 Credit Union CSV transaction exports."""
 
 import csv
-import hashlib
 from collections import Counter
-from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from parsers.csv_base import ParsedTransaction, compute_tx_hash
 
-@dataclass(frozen=True)
-class ParsedTransaction:
-    """Holds extracted line-item transaction details before database persistence."""
-
-    institution_name: str
-    account_number: str
-    account_label: str
-    transaction_date: date
-    description: str
-    amount: Decimal
-    category_name: str | None
-    transaction_hash: str
-
-def _compute_tx_hash(
-    account_number: str,
-    tx_date: date,
-    description: str,
-    amount: Decimal,
-    occurrence: int,
-) -> str:
-    """Generate a deterministic SHA-256 hash for a single transaction line item.
-
-    Args:
-        account_number: Masked or full account identifier from the CSV header.
-        tx_date: Date the transaction posted.
-        description: Merchant or transaction description text.
-        amount: Signed transaction amount (negative for debits, positive for credits).
-        occurrence: 1-based index for identical (date, description, amount) rows in a file.
-
-    Returns:
-        64-character lowercase SHA-256 hex digest string.
-    """
-    payload = f"{account_number}|{tx_date.isoformat()}|{description}|{amount:.2f}|{occurrence}"
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 def can_parse_csv(csv_path: Path) -> bool:
     """Check whether a CSV file matches the Golden 1 Credit Union export format.
@@ -61,7 +26,7 @@ def can_parse_csv(csv_path: Path) -> bool:
                 return True
     return False
 
-def parse_golden1_csv(
+def parse_csv(
     csv_path: Path, institution_name: str = "Golden 1 Credit Union"
 ) -> list[ParsedTransaction]:
     """Parse a Golden 1 Credit Union CSV export into ParsedTransaction records.
@@ -84,7 +49,6 @@ def parse_golden1_csv(
         account_label = preamble_2[0].strip() if len(preamble_2) >= 1 else "Checking"
         account_number = preamble_2[1].strip() if len(preamble_2) >= 2 else account_label
 
-        # Check preamble rows first, then iterate lazily over reader until header is found
         header: list[str] | None = None
         for candidate in (preamble_1, preamble_2):
             if candidate and candidate[:4] == ["Date", "Account", "Account Type", "Description"]:
@@ -125,7 +89,7 @@ def parse_golden1_csv(
 
             key = (tx_date, description, amount)
             seen_counts[key] += 1
-            tx_hash = _compute_tx_hash(
+            tx_hash = compute_tx_hash(
                 account_number, tx_date, description, amount, seen_counts[key]
             )
 
@@ -143,3 +107,6 @@ def parse_golden1_csv(
             )
 
     return results
+
+# Alias preserved for backward compatibility with existing tests
+parse_golden1_csv = parse_csv
