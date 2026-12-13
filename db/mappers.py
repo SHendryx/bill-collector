@@ -1,7 +1,8 @@
 """Helpers that convert SQLite rows into domain model objects."""
 
 import sqlite3
-from models import Account, Bill, Biller, Meter, MeterReading
+
+from models import Account, Bill, Biller, Meter, MeterReading, UnitOfMeasure
 
 
 def row_to_biller(row: sqlite3.Row) -> Biller:
@@ -23,12 +24,20 @@ def row_to_account(row: sqlite3.Row) -> Account:
 
 
 def row_to_meter(row: sqlite3.Row) -> Meter:
-    """Create a Meter object from a database row."""
+    """Convert a SQLite row from the meters table into a Meter dataclass.
+
+    Args:
+        row: A sqlite3.Row retrieved from the meters table.
+
+    Returns:
+        A populated Meter instance.
+    """
     return Meter(
         id=row["id"],
         number=row["number"],
+        label=row["label"],
         account_id=row["account_id"],
-        unit_of_measure=row["unit_of_measure"],
+        unit_of_measure=UnitOfMeasure(row["unit_of_measure"]),
     )
 
 

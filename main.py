@@ -1,28 +1,156 @@
-"""CLI entry point for scanning directories of PDF utility bills and importing them into SQLite."""
+"""Interactive DOS-style menu and CLI entry point for the Bill Collector application."""
 
 import argparse
+from contextlib import closing
 from pathlib import Path
+import sys
 
-from db import DEFAULT_DB_PATH
+from dashboard import render_dashboard
+from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
+from label_meter import list_all_meters, set_meter_label
+
+
+def _prompt_with_default(prompt: str, default: str = "") -> str:
+    """Prompt the user for input and return default if left blank.
+
+    Args:
+        prompt: Text displayed to the user.
+        default: Fallback value returned when the user presses Enter.
+
+    Returns:
+        Stripped user input or the default string.
+    """
+    suffix = f" [{default}]" if default else ""
+    raw = input(f"{prompt}{suffix}: ").strip()
+    return raw if raw else default
+
+
+def _prompt_yes_no(prompt: str, default: bool = True) -> bool:
+    """Prompt the user for a yes/no response.
+
+    Args:
+        prompt: Question text displayed to the user.
+        default: Default boolean choice when the user presses Enter.
+
+    Returns:
+        True for yes, False for no.
+    """
+    hint = "Y/n" if default else "y/N"
+    raw = input(f"{prompt} ({hint}): ").strip().lower()
+    if not raw:
+        return default
+    return raw.startswith("y")
+
+
+def _menu_import_bills(db_path: Path) -> None:
+    """Handle interactive prompts for importing PDF bills from a directory.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- IMPORT PDF BILLS ---")
+    dir_input = _prompt_with_default("Enter directory path(s) separated by spaces", "./bills")
+    directories = [Path(p) for p in dir_input.split()]
+    recursive = _prompt_yes_no("Scan subdirectories recursively?", default=True)
+    show_report = _prompt_yes_no("Show detailed error report?", default=True)
+
+    process_directories(
+        directories,
+        db_path,
+        recursive=recursive,
+        show_report=show_report,
+    )
+
+
+def _menu_view_dashboard(db_path: Path) -> None:
+    """Handle interactive filter prompts and render the spending/usage dashboard.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- SPENDING & USAGE DASHBOARD ---")
+    year = _prompt_with_default("Filter by 4-digit year (leave blank for all)", "")
+    biller = _prompt_with_default("Filter by biller name (leave blank for all)", "")
+    limit_str = _prompt_with_default("Max recent rows to display", "12")
+    limit = int(limit_str) if limit_str.isdigit() else 12
+
+    render_dashboard(
+        db_path,
+        year_filter=year or None,
+        biller_filter=biller or None,
+        recent_limit=limit,
+    )
+
+
+def _menu_manage_meters(db_path: Path) -> None:
+    """List registered meters and optionally assign or update a meter label.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- MANAGE METERS ---")
+    with closing(get_connection(db_path)) as conn:
+        list_all_meters(conn)
+        if _prompt_yes_no("Would you like to assign or update a meter label?", default=False):
+            meter_num = _prompt_with_default("Enter exact meter number")
+            label = _prompt_with_default("Enter new label (e.g., 'Grid Consumption')")
+            if meter_num and label:
+                set_meter_label(conn, meter_num, label)
+
+
+def run_interactive_menu(db_path: Path) -> None:
+    """Display the main DOS-style numbered menu loop until the user exits.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    init_db(db_path)
+
+    while True:
+        print("\n" + "=" * 54)
+        print("  BILL COLLECTOR - MAIN MENU")
+        print(f"  Database: {db_path}")
+        print("=" * 54)
+        print("  [1] Import PDF Bills from Directory")
+        print("  [2] View Spending & Usage Dashboard")
+        print("  [3] List / Label Utility Meters")
+        print("  [4] Exit")
+        print("=" * 54)
+
+        choice = input("Select an option [1-4]: ").strip()
+
+        if choice == "1":
+            _menu_import_bills(db_path)
+        elif choice == "2":
+            _menu_view_dashboard(db_path)
+        elif choice == "3":
+            _menu_manage_meters(db_path)
+        elif choice == "4":
+            print("Exiting Bill Collector. Goodbye!")
+            break
+        else:
+            print("[WARN] Invalid selection. Please enter 1, 2, 3, or 4.")
+
+        input("\nPress Enter to return to the Main Menu...")
 
 
 def main() -> None:
-    """Parse command-line arguments and run the PDF bill import pipeline."""
+    """Launch the interactive menu by default, or run batch import if directories are passed."""
     parser = argparse.ArgumentParser(
-        description="Scrape utility bills from PDF directories into SQLite."
+        description="Bill Collector: Interactive utility bill manager and batch PDF importer."
     )
     parser.add_argument(
         "directories",
-        nargs="+",
+        nargs="*",
         type=Path,
-        help="One or more directories containing PDF bills.",
+        help="Optional directories to import directly without opening the interactive menu.",
     )
     parser.add_argument(
         "-r",
         "--recursive",
         action="store_true",
-        help="Recursively scan subdirectories (e.g., year folders like 2025/, 2026/).",
+        help="Recursively scan subdirectories when running in CLI batch mode.",
     )
     parser.add_argument(
         "--db",
@@ -33,7 +161,7 @@ def main() -> None:
     parser.add_argument(
         "--report",
         action="store_true",
-        help="Print a detailed import report grouping errors by type and count.",
+        help="Print a detailed import report when running in CLI batch mode.",
     )
     parser.add_argument(
         "--report-file",
@@ -42,13 +170,21 @@ def main() -> None:
         help="Optional file path to save the detailed import report.",
     )
     args = parser.parse_args()
-    process_directories(
-        args.directories,
-        args.db,
-        recursive=args.recursive,
-        show_report=args.report,
-        report_file=args.report_file,
-    )
+
+    if args.directories:
+        process_directories(
+            args.directories,
+            args.db,
+            recursive=args.recursive,
+            show_report=args.report,
+            report_file=args.report_file,
+        )
+    else:
+        try:
+            run_interactive_menu(args.db)
+        except (KeyboardInterrupt, EOFError):
+            print("\nExiting Bill Collector.")
+            sys.exit(0)
 
 
 if __name__ == "__main__":

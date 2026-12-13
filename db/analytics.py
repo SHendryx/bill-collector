@@ -34,6 +34,7 @@ class PeriodUsageSummary:
 
     biller_name: str
     meter_number: str
+    meter_label: str | None
     unit_of_measure: UnitOfMeasure
     start_date: date
     end_date: date
@@ -51,10 +52,87 @@ class AnnualMeterUsage:
     year: str
     biller_name: str
     meter_number: str
+    meter_label: str | None
     unit_of_measure: UnitOfMeasure
     reading_count: int
     total_usage: Decimal
 
+
+@dataclass(frozen=True)
+class YoYMonthlyComparison:
+    """Represents side-by-side spending across calendar years for a single month (01-12)."""
+
+    month_num: str
+    month_label: str
+    totals_by_year: dict[str, Decimal]
+
+
+def get_yoy_monthly_spending(
+    conn: sqlite3.Connection,
+    biller_name: str | None = None,
+) -> tuple[list[str], list[YoYMonthlyComparison]]:
+    """Build a side-by-side monthly spending matrix across all years in the database.
+
+    Args:
+        conn: Active SQLite database connection.
+        biller_name: Optional case-insensitive biller name filter (e.g., 'SMUD').
+
+    Returns:
+        A tuple of (sorted_years, comparisons) where sorted_years is a list of
+        4-digit year strings (e.g., ['2024', '2025', '2026']) and comparisons is
+        a 12-item list ordered from January ('01') to December ('12').
+    """
+    month_names = {
+        "01": "Jan",
+        "02": "Feb",
+        "03": "Mar",
+        "04": "Apr",
+        "05": "May",
+        "06": "Jun",
+        "07": "Jul",
+        "08": "Aug",
+        "09": "Sep",
+        "10": "Oct",
+        "11": "Nov",
+        "12": "Dec",
+    }
+
+    sql = """
+        SELECT
+            strftime('%Y', b.end_date) AS year,
+            strftime('%m', b.end_date) AS month_num,
+            SUM(b.amount_due) AS "total_spent [DECIMAL]"
+        FROM bills b
+        JOIN accounts a ON b.account_id = a.id
+        JOIN billers bl ON a.biller_id = bl.id
+    """
+    params: tuple[str, ...] = ()
+    if biller_name is not None:
+        sql += " WHERE LOWER(bl.name) = LOWER(?)"
+        params = (biller_name,)
+
+    sql += " GROUP BY year, month_num ORDER BY month_num, year"
+    rows = conn.execute(sql, params).fetchall()
+
+    years_set: set[str] = set()
+    matrix: dict[str, dict[str, Decimal]] = {m: {} for m in month_names}
+
+    for row in rows:
+        yr: str = row["year"]
+        mo: str = row["month_num"]
+        years_set.add(yr)
+        matrix[mo][yr] = row["total_spent"]
+
+    sorted_years = sorted(years_set)
+    comparisons = [
+        YoYMonthlyComparison(
+            month_num=mo,
+            month_label=label,
+            totals_by_year=matrix[mo],
+        )
+        for mo, label in month_names.items()
+    ]
+    return sorted_years, comparisons
 
 def get_annual_spending_by_biller(
     conn: sqlite3.Connection,
@@ -145,6 +223,7 @@ def get_meter_usage_and_unit_cost(
         SELECT
             bl.name AS biller_name,
             m.number AS meter_number,
+            m.label AS meter_label,
             m.unit_of_measure AS "unit_of_measure [UNIT_OF_MEASURE]",
             b.start_date AS "start_date [DATE]",
             b.end_date AS "end_date [DATE]",
@@ -184,6 +263,7 @@ def get_meter_usage_and_unit_cost(
             PeriodUsageSummary(
                 biller_name=row["biller_name"],
                 meter_number=row["meter_number"],
+                meter_label=row["meter_label"],
                 unit_of_measure=row["unit_of_measure"],
                 start_date=row["start_date"],
                 end_date=row["end_date"],
@@ -215,6 +295,7 @@ def get_annual_usage_by_meter(
             strftime('%Y', b.end_date) AS year,
             bl.name AS biller_name,
             m.number AS meter_number,
+            m.label AS meter_label,
             m.unit_of_measure AS "unit_of_measure [UNIT_OF_MEASURE]",
             COUNT(mr.id) AS reading_count,
             SUM(mr.usage) AS "total_usage [DECIMAL]"
@@ -223,7 +304,7 @@ def get_annual_usage_by_meter(
         JOIN meters m ON mr.meter_id = m.id
         JOIN accounts a ON b.account_id = a.id
         JOIN billers bl ON a.biller_id = bl.id
-        GROUP BY year, bl.name, m.number, m.unit_of_measure
+        GROUP BY year, bl.name, m.number, m.label, m.unit_of_measure
         ORDER BY year DESC, bl.name, m.number
         """
     ).fetchall()
@@ -233,6 +314,7 @@ def get_annual_usage_by_meter(
             year=row["year"],
             biller_name=row["biller_name"],
             meter_number=row["meter_number"],
+            meter_label=row["meter_label"],
             unit_of_measure=row["unit_of_measure"],
             reading_count=row["reading_count"],
             total_usage=row["total_usage"],

@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import closing
+from decimal import Decimal
 from pathlib import Path
 
 from db import DEFAULT_DB_PATH, get_connection
@@ -10,10 +11,26 @@ from db.analytics import (
     get_annual_usage_by_meter,
     get_meter_usage_and_unit_cost,
     get_monthly_spending_summary,
+    get_yoy_monthly_spending,
 )
 
 
-def _print_table(title: str, headers: list[str], rows: list[list[str]], right_align: set[int]) -> None:
+def _format_meter(number: str, label: str | None) -> str:
+    """Format a meter's human-readable label alongside its serial number.
+
+    Args:
+        number: Utility meter serial number.
+        label: Optional descriptive meter label.
+
+    Returns:
+        Formatted string such as 'Grid Consumption (4444444)' or '4444444'.
+    """
+    return f"{label} ({number})" if label else number
+
+
+def _print_table(
+    title: str, headers: list[str], rows: list[list[str]], right_align: set[int]
+) -> None:
     """Render an aligned ASCII table with column headers and clean borders.
 
     Args:
@@ -62,13 +79,16 @@ def render_dashboard(
     """
     with closing(get_connection(db_path)) as conn:
         annual_spend = get_annual_spending_by_biller(conn)
+        yoy_years, yoy_rows = get_yoy_monthly_spending(conn, biller_name=biller_filter)
         monthly_spend = get_monthly_spending_summary(conn)
         annual_usage = get_annual_usage_by_meter(conn)
         period_usage = get_meter_usage_and_unit_cost(conn, biller_name=biller_filter)
 
     if year_filter:
         annual_spend = [r for r in annual_spend if r.year == year_filter]
-        monthly_spend = [r for r in monthly_spend if r.year_month.startswith(year_filter)]
+        monthly_spend = [
+            r for r in monthly_spend if r.year_month.startswith(year_filter)
+        ]
         annual_usage = [r for r in annual_usage if r.year == year_filter]
         period_usage = [r for r in period_usage if str(r.end_date.year) == year_filter]
 
@@ -93,6 +113,50 @@ def render_dashboard(
         right_align={2, 3, 4},
     )
 
+    if yoy_years:
+        yoy_headers = ["Month", *yoy_years]
+        show_diff = len(yoy_years) >= 2
+        if show_diff:
+            yoy_headers.append(f"Diff ({yoy_years[-2]}->{yoy_years[-1]})")
+
+        formatted_yoy: list[list[str]] = []
+        col_totals: dict[str, Decimal] = {yr: Decimal("0.00") for yr in yoy_years}
+
+        for comp in yoy_rows:
+            row_cells = [comp.month_label]
+            for yr in yoy_years:
+                val = comp.totals_by_year.get(yr)
+                if val is not None:
+                    col_totals[yr] += val
+                    row_cells.append(f"${val:,.2f}")
+                else:
+                    row_cells.append("-")
+
+            if show_diff:
+                prev_val = comp.totals_by_year.get(yoy_years[-2])
+                curr_val = comp.totals_by_year.get(yoy_years[-1])
+                if prev_val is not None and curr_val is not None:
+                    diff = curr_val - prev_val
+                    sign = "+" if diff >= Decimal("0.00") else "-"
+                    row_cells.append(f"{sign}${abs(diff):,.2f}")
+                else:
+                    row_cells.append("-")
+
+            formatted_yoy.append(row_cells)
+
+        total_row = ["TOTAL", *[f"${col_totals[yr]:,.2f}" for yr in yoy_years]]
+        if show_diff:
+            total_row.append("")
+        formatted_yoy.append(total_row)
+
+        scope = f" ({biller_filter.upper()})" if biller_filter else " (ALL BILLERS)"
+        _print_table(
+            f"=== YEAR-OVER-YEAR MONTHLY SPENDING{scope} ===",
+            yoy_headers,
+            formatted_yoy,
+            right_align=set(range(1, len(yoy_headers))),
+        )
+
     _print_table(
         f"=== MONTHLY HOUSEHOLD SPEND (LAST {recent_limit} MONTHS) ===",
         ["Month", "Bills", "Total Spent"],
@@ -105,14 +169,15 @@ def render_dashboard(
 
     _print_table(
         "=== ANNUAL USAGE BY METER ===",
-        ["Year", "Biller", "Meter #", "Bills", "Total Usage"],
+        ["Year", "Biller", "Meter", "Bills", "Total Usage", "Unit"],
         [
             [
                 r.year,
                 r.biller_name,
-                r.meter_number,
+                _format_meter(r.meter_number, r.meter_label),
                 str(r.reading_count),
-                f"{r.total_usage:,.2f} {r.unit_of_measure.value}",
+                f"{r.total_usage:,.2f}", 
+                f"{r.unit_of_measure.value}",
             ]
             for r in annual_usage
         ],
@@ -121,12 +186,12 @@ def render_dashboard(
 
     _print_table(
         f"=== RECENT METERED BILLS & UNIT COSTS (LAST {recent_limit}) ===",
-        ["Period End", "Biller", "Meter #", "Days", "Usage", "Daily Avg", "Bill", "Cost/Unit"],
+        ["Period End", "Biller", "Meter", "Days", "Usage", "Daily Avg", "Bill", "Cost/Unit"],
         [
             [
                 str(r.end_date),
                 r.biller_name,
-                r.meter_number,
+                _format_meter(r.meter_number, r.meter_label),
                 str(r.billing_days),
                 f"{r.usage:,.2f} {r.unit_of_measure.value}",
                 f"{r.daily_avg_usage:,.2f}/day",
@@ -135,7 +200,7 @@ def render_dashboard(
             ]
             for r in period_usage[:recent_limit]
         ],
-        right_align={3, 4, 5, 6, 7},
+        right_align={3, 4, 5, 6},
     )
     print()
 
