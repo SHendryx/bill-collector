@@ -10,7 +10,7 @@ from db.categories import get_or_create_category
 
 
 def list_all_categories(conn: sqlite3.Connection) -> None:
-    """Print all existing categories and their transaction counts.
+    """Print all primary and sub-categories in an indented hierarchy with counts.
 
     Args:
         conn: Active SQLite database connection.
@@ -20,12 +20,15 @@ def list_all_categories(conn: sqlite3.Connection) -> None:
         SELECT
             c.id,
             c.name,
+            c.parent_id,
+            p.name AS parent_name,
             c.is_transfer,
             COUNT(t.id) AS tx_count
         FROM categories c
+        LEFT JOIN categories p ON c.parent_id = p.id
         LEFT JOIN transactions t ON t.category_id = c.id
         GROUP BY c.id
-        ORDER BY c.name
+        ORDER BY COALESCE(p.name, c.name), c.parent_id IS NOT NULL, c.name
         """
     ).fetchall()
 
@@ -36,7 +39,10 @@ def list_all_categories(conn: sqlite3.Connection) -> None:
     print("\n=== SPENDING & INCOME CATEGORIES ===")
     for row in rows:
         tag = " [Transfer]" if row["is_transfer"] else ""
-        print(f"  {row['name']}{tag} ({row['tx_count']} txns)")
+        if row["parent_id"] is None:
+            print(f"  {row['name']}{tag} ({row['tx_count']} direct txns)")
+        else:
+            print(f"    └─ {row['name']}{tag} ({row['tx_count']} txns)")
     print()
 
 
@@ -59,16 +65,25 @@ def inspect_category_transactions(
         """
         SELECT
             t.transaction_date AS "transaction_date [DATE]",
-            COALESCE(c.name, 'Uncategorized') AS category_name,
+            CASE
+                WHEN p.id IS NOT NULL THEN p.name || '/' || c.name
+                ELSE COALESCE(c.name, 'Uncategorized')
+            END AS category_name,
             t.description AS description,
             t.amount AS "amount [DECIMAL]",
             bl.name AS linked_biller
         FROM transactions t
         LEFT JOIN categories c ON t.category_id = c.id
+        LEFT JOIN categories p ON c.parent_id = p.id
         LEFT JOIN bills b ON t.bill_id = b.id
         LEFT JOIN accounts ba ON b.account_id = ba.id
         LEFT JOIN billers bl ON ba.biller_id = bl.id
-        WHERE LOWER(COALESCE(c.name, 'Uncategorized')) LIKE LOWER(?)
+        WHERE LOWER(
+            CASE
+                WHEN p.id IS NOT NULL THEN p.name || '/' || c.name
+                ELSE COALESCE(c.name, 'Uncategorized')
+            END
+        ) LIKE LOWER(?)
         ORDER BY t.transaction_date DESC, t.id DESC
         """,
         (f"%{cleaned}%",),
@@ -133,7 +148,7 @@ def preview_matching_transactions(
         keyword: Substring to search for in transaction descriptions.
 
     Returns:
-        List of matching sqlite3.Row records with current category names.
+        List of matching sqlite3.Row records with full Primary/Subcategory paths.
     """
     return conn.execute(
         """
@@ -142,9 +157,13 @@ def preview_matching_transactions(
             t.transaction_date,
             t.description,
             t.amount AS "amount [DECIMAL]",
-            COALESCE(c.name, 'Uncategorized') AS current_category
+            CASE
+                WHEN p.id IS NOT NULL THEN p.name || '/' || c.name
+                ELSE COALESCE(c.name, 'Uncategorized')
+            END AS current_category
         FROM transactions t
         LEFT JOIN categories c ON t.category_id = c.id
+        LEFT JOIN categories p ON c.parent_id = p.id
         WHERE LOWER(t.description) LIKE LOWER(?)
         ORDER BY t.transaction_date DESC
         """,

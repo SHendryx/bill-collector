@@ -92,6 +92,7 @@ def row_to_category(row: sqlite3.Row) -> Category:
     return Category(
         id=row["id"],
         name=row["name"],
+        parent_id=row["parent_id"],
         is_transfer=bool(row["is_transfer"]),
     )
 

@@ -100,23 +100,37 @@ class TransactionDetail:
 def get_spending_by_category(
     conn: sqlite3.Connection,
     year_filter: str | None = None,
+    group_by_primary: bool = False,
 ) -> list[CategorySpendSummary]:
-    """Summarize total expenses grouped by category, excluding transfers.
+    """Summarize total expenses by primary category or full Primary/Subcategory path.
 
     Args:
         conn: Active SQLite database connection.
         year_filter: Optional 4-digit year string (e.g., '2025') to filter rows.
+        group_by_primary: When True, rolls up sub-categories under their top-level parent.
 
     Returns:
         List of CategorySpendSummary records sorted by highest spend first.
     """
-    sql = """
+    label_expr = (
+        "COALESCE(p.name, c.name, 'Uncategorized')"
+        if group_by_primary
+        else """
+            CASE
+                WHEN p.id IS NOT NULL THEN p.name || '/' || c.name
+                ELSE COALESCE(c.name, 'Uncategorized')
+            END
+        """
+    )
+
+    sql = f"""
         SELECT
-            COALESCE(c.name, 'Uncategorized') AS category_name,
+            {label_expr} AS category_name,
             COUNT(t.id) AS tx_count,
             SUM(ABS(t.amount)) AS "total_spent [DECIMAL]"
         FROM transactions t
         LEFT JOIN categories c ON t.category_id = c.id
+        LEFT JOIN categories p ON c.parent_id = p.id
         WHERE t.amount < 0
           AND COALESCE(c.is_transfer, 0) = 0
     """
@@ -196,34 +210,42 @@ def get_recent_transactions(
     limit: int = 20,
     category_filter: str | None = None,
 ) -> list[TransactionDetail]:
-    """Retrieve recent transactions with category names and linked biller info.
+    """Retrieve recent transactions with full category paths and linked biller info.
 
     Args:
         conn: Active SQLite database connection.
         limit: Maximum number of rows to return.
-        category_filter: Optional case-insensitive substring filter on category name.
+        category_filter: Optional case-insensitive substring filter on category path.
 
     Returns:
         List of TransactionDetail records sorted newest first.
     """
-    sql = """
+    full_cat_expr = """
+        CASE
+            WHEN p.id IS NOT NULL THEN p.name || '/' || c.name
+            ELSE COALESCE(c.name, 'Uncategorized')
+        END
+    """
+
+    sql = f"""
         SELECT
             t.transaction_date AS "transaction_date [DATE]",
             a.number AS account_number,
-            COALESCE(c.name, 'Uncategorized') AS category_name,
+            {full_cat_expr} AS category_name,
             t.description AS description,
             t.amount AS "amount [DECIMAL]",
             bl.name AS linked_biller
         FROM transactions t
         JOIN accounts a ON t.account_id = a.id
         LEFT JOIN categories c ON t.category_id = c.id
+        LEFT JOIN categories p ON c.parent_id = p.id
         LEFT JOIN bills b ON t.bill_id = b.id
         LEFT JOIN accounts ba ON b.account_id = ba.id
         LEFT JOIN billers bl ON ba.biller_id = bl.id
     """
     params: list[str | int] = []
     if category_filter:
-        sql += " WHERE LOWER(COALESCE(c.name, '')) LIKE LOWER(?)"
+        sql += f" WHERE LOWER({full_cat_expr}) LIKE LOWER(?)"
         params.append(f"%{category_filter}%")
 
     sql += " ORDER BY t.transaction_date DESC, t.id DESC LIMIT ?"
