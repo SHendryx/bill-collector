@@ -1,9 +1,10 @@
 """Unit and integration tests for transaction recategorization and keyword rules."""
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-import sqlite3
+
 import pytest
 
 from categorizer import (
@@ -189,3 +190,16 @@ def test_saved_rule_overrides_csv_category_on_future_import(
     imported_txs = list_transactions(db_conn)
     assert len(imported_txs) == 1
     assert imported_txs[0].category_id == phone_cat.id
+
+
+def test_hierarchical_category_preserves_slash_in_subcategory(
+    db_conn: sqlite3.Connection,
+) -> None:
+    """Verify 'Home/Mortgage/Rent' splits into parent 'Home' and child 'Mortgage/Rent'."""
+    leaf = get_or_create_category(db_conn, "Home/Mortgage/Rent")
+    assert leaf.name == "Mortgage/Rent"
+    assert leaf.parent_id is not None
+
+    parent = get_or_create_category(db_conn, "Home")
+    assert leaf.parent_id == parent.id
+    assert parent.parent_id is None
