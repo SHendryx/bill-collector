@@ -14,7 +14,7 @@ CATEGORY_ALIASES: dict[str, str] = {
     "payments": "Transfer/Credit Card Payment",
     "restaurants": "Food & Drink/Dining Out",
     "services": "Home/Home Services",
-    "vehicle services": "Transportation/Fuel & Auto",
+    "vehicle services": "Transportation/Fuel",
 }
 
 def parse_category_path(raw_name: str) -> tuple[str, str | None]:
@@ -143,3 +143,47 @@ def list_categories(conn: sqlite3.Connection) -> list[Category]:
         """
     ).fetchall()
     return [row_to_category(row) for row in rows]
+
+
+def delete_category(conn: sqlite3.Connection, raw_name: str) -> bool:
+    """Delete an unused category by 'Primary' or 'Primary/Subcategory' path.
+
+    Refuses deletion if any transactions still reference the category or if it
+    is a parent category with existing sub-categories.
+
+    Args:
+        conn: Active SQLite database connection.
+        raw_name: Category name or 'Primary/Subcategory' path to remove.
+
+    Returns:
+        True if the category was deleted, False if not found.
+
+    Raises:
+        ValueError: If transactions or sub-categories still reference this category.
+    """
+    target = get_category_by_name(conn, raw_name)
+    if target is None or target.id is None:
+        return False
+
+    tx_count = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM transactions WHERE category_id = ?",
+        (target.id,),
+    ).fetchone()["cnt"]
+    if tx_count > 0:
+        raise ValueError(
+            f"Cannot delete '{raw_name}': {tx_count} transaction(s) still use it."
+        )
+
+    child_count = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM categories WHERE parent_id = ?",
+        (target.id,),
+    ).fetchone()["cnt"]
+    if child_count > 0:
+        raise ValueError(
+            f"Cannot delete '{raw_name}': {child_count} sub-category(ies) still exist under it."
+        )
+
+    with conn:
+        conn.execute("DELETE FROM category_rules WHERE category_id = ?", (target.id,))
+        cursor = conn.execute("DELETE FROM categories WHERE id = ?", (target.id,))
+    return cursor.rowcount > 0
