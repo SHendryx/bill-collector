@@ -9,6 +9,13 @@ from urllib.parse import parse_qs, urlparse
 
 from categorizer import recategorize_by_ids, recategorize_by_keyword
 from db import DEFAULT_DB_PATH, get_connection, init_db
+from db.analytics import (
+    get_annual_spending_by_biller,
+    get_annual_usage_by_meter,
+    get_monthly_cash_flow,
+    get_spending_by_category,
+)
+from web_dashboard_template import render_dashboard_page
 from web_templates import render_categorizer_page
 
 
@@ -42,6 +49,7 @@ def _query_transactions(
     category: str = "",
     account: str = "",
     year: str = "",
+    month: str = "",
     limit: int = 150,
 ) -> list[sqlite3.Row]:
     """Query transactions filtered by search text, category path, account, and year.
@@ -88,14 +96,20 @@ def _query_transactions(
         sql += " AND LOWER(t.description) LIKE LOWER(?)"
         params.append(f"%{search}%")
     if category:
-        sql += f" AND LOWER({full_cat_expr}) LIKE LOWER(?)"
-        params.append(f"%{category}%")
+        sql += (
+            f" AND (LOWER({full_cat_expr}) = LOWER(?) "
+            f"OR LOWER({full_cat_expr}) LIKE LOWER(?))"
+        )
+        params.extend([category, f"{category}/%"])
     if account:
         sql += " AND LOWER(bl.name || ' ' || a.number) LIKE LOWER(?)"
         params.append(f"%{account}%")
     if year:
         sql += " AND strftime('%Y', t.transaction_date) = ?"
         params.append(year)
+    if month:
+        sql += " AND strftime('%Y-%m', t.transaction_date) = ?"
+        params.append(month)
 
     sql += " ORDER BY t.transaction_date DESC, t.id DESC LIMIT ?"
     params.append(limit)
@@ -124,19 +138,42 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-            qs = parse_qs(urlparse(self.path).query)
-            search = qs.get("search", [""])[0]
-            category = qs.get("category", [""])[0]
-            account = qs.get("account", [""])[0]
-            year = qs.get("year", [""])[0]
+         parsed = urlparse(self.path)
+         qs = parse_qs(parsed.query)
+         year = qs.get("year", [""])[0]
+         month = qs.get("month", [""])[0]
 
-            with closing(get_connection(db_path)) as conn:
-                rows = _query_transactions(conn, search, category, account, year)
-                categories = _get_category_paths(conn)
-                page = render_categorizer_page(
-                    rows, categories, search, category, account, year
-                )
-            self._send_html(page)
+         if parsed.path == "/dashboard":
+             with closing(get_connection(db_path)) as conn:
+                 cashflow = get_monthly_cash_flow(conn, year_filter=year or None)
+                 primary_cats = get_spending_by_category(
+                     conn, year_filter=year or None, group_by_primary=True
+                 )
+                 sub_cats = get_spending_by_category(
+                     conn, year_filter=year or None, group_by_primary=False
+                 )
+                 annual_bills = get_annual_spending_by_biller(conn)
+                 annual_usage = get_annual_usage_by_meter(conn)
+                 if year:
+                     annual_bills = [r for r in annual_bills if r.year == year]
+                     annual_usage = [r for r in annual_usage if r.year == year]
+                 page = render_dashboard_page(
+                     cashflow, primary_cats, sub_cats, annual_bills, annual_usage, year
+                 )
+             self._send_html(page)
+             return
+
+         search = qs.get("search", [""])[0]
+         category = qs.get("category", [""])[0]
+         account = qs.get("account", [""])[0]
+
+         with closing(get_connection(db_path)) as conn:
+             rows = _query_transactions(conn, search, category, account, year, month)
+             categories = _get_category_paths(conn)
+             page = render_categorizer_page(
+                 rows, categories, search, category, account, year, month
+             )
+         self._send_html(page)
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
@@ -149,6 +186,7 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
             category = form.get("category", [""])[0]
             account = form.get("account", [""])[0]
             year = form.get("year", [""])[0]
+            month = form.get("month", [""])[0]
 
             with closing(get_connection(db_path)) as conn:
                 if new_cat and tx_ids:
@@ -166,10 +204,10 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
                 else:
                     msg = "Select at least one checkbox and enter a category."
 
-                rows = _query_transactions(conn, search, category, account, year)
+                rows = _query_transactions(conn, search, category, account, year, month)
                 categories = _get_category_paths(conn)
                 page = render_categorizer_page(
-                    rows, categories, search, category, account, year, banner=msg
+                    rows, categories, search, category, account, year, month, banner=msg
                 )
             self._send_html(page)
 

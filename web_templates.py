@@ -12,6 +12,7 @@ def render_categorizer_page(
     category: str = "",
     account: str = "",
     year: str = "",
+    month: str = "",
     banner: str = "",
 ) -> str:
     """Render the HTML page for browsing, filtering, and recategorizing transactions.
@@ -23,6 +24,7 @@ def render_categorizer_page(
         category: Current category filter text.
         account: Current account filter text.
         year: Current 4-digit year filter text.
+        month: Current 7-character year-month filter text (YYYY-MM).
         banner: Optional status message displayed at the top of the page.
 
     Returns:
@@ -95,6 +97,10 @@ def render_categorizer_page(
   </script>
 </head>
 <body>
+<div style="display:flex; gap:12px; margin-bottom:16px;">
+  <a href="/" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#0969da; color:#fff; text-decoration:none;">Transactions &amp; Categorizer</a>
+  <a href="/dashboard" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#fff; color:#0969da; border:1px solid #d0d7de; text-decoration:none;">Summary Dashboard</a>
+</div>
   <h1>Bill Collector — Transaction Categorizer</h1>
   {banner_html}
   <div class="card">
@@ -103,6 +109,7 @@ def render_categorizer_page(
       <select name="category">{''.join(cat_filter_opts)}</select>
       <input type="text" name="account" placeholder="Account..." value="{html.escape(account)}" size="18">
       <input type="text" name="year" placeholder="Year (2025)" value="{html.escape(year)}" size="11">
+      <input type="text" name="month" placeholder="Month (2025-01)" value="{html.escape(month)}" size="15">
       <button type="submit">Filter</button>
       <a href="/"><button type="button" class="secondary">Reset</button></a>
     </form>
@@ -112,6 +119,7 @@ def render_categorizer_page(
     <input type="hidden" name="category" value="{html.escape(category)}">
     <input type="hidden" name="account" value="{html.escape(account)}">
     <input type="hidden" name="year" value="{html.escape(year)}">
+    <input type="hidden" name="month" value="{html.escape(month)}">
     <div class="card row">
       <strong>Assign Category:</strong>
       <input type="text" name="new_category" list="cat_list" placeholder="e.g. Food & Drink/Groceries" size="28" required>
