@@ -23,6 +23,8 @@ BILLER_KEYWORDS: dict[str, str] = {
     "pg&e": "PG&E",
     "pacific gas": "PG&E",
     "chwd": "CHWD",
+    "telcitrus heights": "CHWD",
+    "citrus heights utility": "CHWD",
     "citrus heights water": "CHWD",
     "xpress bill pay": "CHWD",
     "guild": "Guild Mortgage",

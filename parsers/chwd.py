@@ -122,7 +122,7 @@ def _parse_new_format(text: str, pdf_path: Path) -> ParsedBill:
 
     return ParsedBill(
         source_file=pdf_path,
-        biller_name="Citrus Heights Water District",
+        biller_name="CHWD",
         account_number=acct_match.group(1).strip(),
         amount_due=Decimal(amount_match.group(1).replace(",", "")),
         due_date=datetime.strptime(due_match.group(1), "%m/%d/%Y").date(),
@@ -167,7 +167,7 @@ def _parse_legacy_format(text: str, pdf_path: Path) -> ParsedBill:
 
     return ParsedBill(
         source_file=pdf_path,
-        biller_name="Citrus Heights Water District",
+        biller_name="CHWD",
         account_number=acct_match.group(1).strip(),
         amount_due=Decimal(due_match.group(2).replace(",", "")),
         due_date=datetime.strptime(due_match.group(1), "%m/%d/%Y").date(),
