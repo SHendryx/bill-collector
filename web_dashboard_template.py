@@ -1,6 +1,8 @@
 """HTML rendering helpers for the Bill Collector summary dashboard page."""
 
 import html
+from decimal import Decimal
+from urllib.parse import quote
 
 from db.analytics import (
     AnnualMeterUsage,
@@ -31,20 +33,39 @@ def render_dashboard_page(
     Returns:
         Complete UTF-8 HTML document string.
     """
+    visible_cf = cashflow[:18]
+
     cf_rows = "\n".join(
         f"<tr>"
-        f'<td><a href="/?month={html.escape(r.year_month)}">{html.escape(r.year_month)}</a></td>'
+        f'<td><a href="/?month={quote(r.year_month)}">{html.escape(r.year_month)}</a></td>'
         f'<td class="num pos">${r.income:,.2f}</td>'
         f'<td class="num neg">${r.expenses:,.2f}</td>'
         f'<td class="num {"pos" if r.net_cash_flow >= 0 else "neg"}">'
         f'{"+" if r.net_cash_flow >= 0 else "-"}${abs(r.net_cash_flow):,.2f}</td>'
         f"</tr>"
-        for r in cashflow[:18]
+        for r in visible_cf
     ) or '<tr><td colspan="4">No transaction data available.</td></tr>'
+
+    tot_income = sum((r.income for r in visible_cf), Decimal("0.00"))
+    tot_expenses = sum((r.expenses for r in visible_cf), Decimal("0.00"))
+    tot_net = tot_income - tot_expenses
+    cf_net_cls = "pos" if tot_net >= 0 else "neg"
+    cf_net_sign = "+" if tot_net >= 0 else "-"
+
+    cf_tfoot = (
+        f"<tfoot><tr>"
+        f"<th>TOTAL</th>"
+        f'<th class="num pos">${tot_income:,.2f}</th>'
+        f'<th class="num neg">${tot_expenses:,.2f}</th>'
+        f'<th class="num {cf_net_cls}">{cf_net_sign}${abs(tot_net):,.2f}</th>'
+        f"</tr></tfoot>"
+        if visible_cf
+        else ""
+    )
 
     prim_rows = "\n".join(
         f"<tr>"
-        f"<td><strong>{html.escape(r.category_name)}</strong></td>"
+        f'<td><a href="/?category={quote(r.category_name)}">{html.escape(r.category_name)}</a></td>'
         f'<td class="num">{r.tx_count}</td>'
         f'<td class="num">${r.total_spent:,.2f}</td>'
         f'<td class="num">{r.pct_of_spend:.1f}%</td>'
@@ -52,9 +73,23 @@ def render_dashboard_page(
         for r in primary_cats
     ) or '<tr><td colspan="4">No category data available.</td></tr>'
 
+    tot_prim_txns = sum(r.tx_count for r in primary_cats)
+    tot_prim_spent = sum((r.total_spent for r in primary_cats), Decimal("0.00"))
+
+    prim_tfoot = (
+        f"<tfoot><tr>"
+        f"<th>TOTAL</th>"
+        f'<th class="num">{tot_prim_txns}</th>'
+        f'<th class="num">${tot_prim_spent:,.2f}</th>'
+        f'<th class="num">100.0%</th>'
+        f"</tr></tfoot>"
+        if primary_cats
+        else ""
+    )
+
     sub_rows = "\n".join(
         f"<tr>"
-        f'<td><a href="/?category={html.escape(r.category_name)}">{html.escape(r.category_name)}</a></td>'
+        f'<td><a href="/?category={quote(r.category_name)}">{html.escape(r.category_name)}</a></td>'
         f'<td class="num">{r.tx_count}</td>'
         f'<td class="num">${r.total_spent:,.2f}</td>'
         f'<td class="num">{r.pct_of_spend:.1f}%</td>'
@@ -100,6 +135,7 @@ def render_dashboard_page(
     table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
     th, td {{ padding: 7px 8px; border-bottom: 1px solid #eaeef2; text-align: left; }}
     th {{ background: #f6f8fa; }}
+    tfoot th {{ background: #f6f8fa; border-top: 2px solid #d0d7de; font-weight: 700; }}
     .num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
     .pos {{ color: #1a7f37; font-weight: 600; }}
     .neg {{ color: #cf222e; }}
@@ -126,6 +162,7 @@ def render_dashboard_page(
       <table>
         <thead><tr><th>Primary Category</th><th class="num">Txns</th><th class="num">Total Spent</th><th class="num">%</th></tr></thead>
         <tbody>{prim_rows}</tbody>
+        {prim_tfoot}
       </table>
     </div>
     <div class="card">
@@ -133,6 +170,7 @@ def render_dashboard_page(
       <table>
         <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Net</th></tr></thead>
         <tbody>{cf_rows}</tbody>
+        {cf_tfoot}
       </table>
     </div>
   </div>
