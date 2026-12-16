@@ -17,6 +17,7 @@ from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
 from tx_importer import process_csv_paths
+from web_ui import serve_web_ui
 
 
 def _menu_inspect_category(db_path: Path) -> None:
@@ -268,6 +269,21 @@ def _menu_recategorize(db_path: Path) -> None:
             recategorize_by_ids(conn, selected_ids, new_cat)
 
 
+def _menu_launch_web_ui(db_path: Path) -> None:
+    """Prompt for host/port settings and start the local Web UI server.
+
+    Args:
+        db_path: Path to the SQLite database file.
+    """
+    print("\n--- LAUNCH LOCAL WEB UI ---")
+    host = _prompt_with_default("Bind host (127.0.0.1 for local/SSH, 0.0.0.0 for LAN)", "127.0.0.1")
+    port_str = _prompt_with_default("Port number", "8000")
+    port = int(port_str) if port_str.isdigit() else 8000
+
+    print("\nStarting server... Press Ctrl+C in this terminal to stop and return to the menu.")
+    serve_web_ui(db_path, host=host, port=port)
+
+
 def run_interactive_menu(db_path: Path) -> None:
     """Display the main DOS-style numbered menu loop until the user exits.
 
@@ -288,10 +304,11 @@ def run_interactive_menu(db_path: Path) -> None:
         print("  [5] Inspect Category Transactions")
         print("  [6] Recategorize Transactions")
         print("  [7] List / Label Utility Meters")
-        print("  [8] Exit")
+        print("  [8] Launch Local Web UI (Browser)")
+        print("  [9] Exit")
         print("=" * 54)
 
-        choice = input("Select an option [1-8]: ").strip()
+        choice = input("Select an option [1-9]: ").strip()
 
         if choice == "1":
             _menu_import_bills(db_path)
@@ -308,10 +325,12 @@ def run_interactive_menu(db_path: Path) -> None:
         elif choice == "7":
             _menu_manage_meters(db_path)
         elif choice == "8":
+            _menu_launch_web_ui(db_path)
+        elif choice == "9":
             print("Exiting Bill Collector. Goodbye!")
             break
         else:
-            print("[WARN] Invalid selection. Please enter a number from 1 to 8.")
+            print("[WARN] Invalid selection. Please enter a number from 1 to 9.")
 
         input("\nPress Enter to return to the Main Menu...")
 
@@ -357,7 +376,29 @@ def main() -> None:
         default=None,
         help="Optional file path to save the detailed PDF import report.",
     )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Launch the local Web UI immediately without opening the interactive menu.",
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default="127.0.0.1",
+        help="Host interface for --web mode (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="TCP port for --web mode (default: 8000).",
+    )
+
     args = parser.parse_args()
+
+    if args.web:
+        serve_web_ui(args.db, host=args.host, port=args.port)
+        return
 
     if args.csv or args.targets:
         csv_targets: list[Path] = list(args.csv or [])
