@@ -98,20 +98,20 @@ def render_categorizer_page(
 </head>
 <body>
 <div style="display:flex; gap:12px; margin-bottom:16px;">
-  <a href="/" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#0969da; color:#fff; text-decoration:none;">Transactions &amp; Categorizer</a>
-  <a href="/dashboard" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#fff; color:#0969da; border:1px solid #d0d7de; text-decoration:none;">Summary Dashboard</a>
+  <a href="/" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#fff; color:#0969da; border:1px solid #d0d7de; text-decoration:none;">Overview Dashboard</a>
+  <a href="/transactions" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#0969da; color:#fff; text-decoration:none;">Transactions &amp; Categorizer</a>
 </div>
   <h1>Bill Collector — Transaction Categorizer</h1>
   {banner_html}
   <div class="card">
-    <form method="GET" action="/" class="row">
+    <form method="GET" action="/transactions" class="row">
       <input type="text" name="search" placeholder="Search merchant..." value="{html.escape(search)}" size="26">
       <select name="category">{''.join(cat_filter_opts)}</select>
       <input type="text" name="account" placeholder="Account..." value="{html.escape(account)}" size="18">
       <input type="text" name="year" placeholder="Year (2025)" value="{html.escape(year)}" size="11">
       <input type="text" name="month" placeholder="Month (2025-01)" value="{html.escape(month)}" size="15">
       <button type="submit">Filter</button>
-      <a href="/"><button type="button" class="secondary">Reset</button></a>
+      <a href="/transactions"><button type="button" class="secondary">Reset</button></a>
     </form>
   </div>
   <form method="POST" action="/recategorize">
