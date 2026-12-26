@@ -16,6 +16,7 @@ from dashboard import render_cashflow_dashboard, render_dashboard
 from db import DEFAULT_DB_PATH, get_connection, init_db
 from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
+from parsers import extract_pdf_text
 from tx_importer import process_csv_paths
 from web_ui import serve_web_ui
 
@@ -393,9 +394,22 @@ def main() -> None:
         default=8000,
         help="TCP port for --web mode (default: 8000).",
     )
+    parser.add_argument(
+        "--dump-text",
+        type=Path,
+        default=None,
+        help="Extract and print raw text (with OCR fallback) from a single PDF file.",
+    )
 
     args = parser.parse_args()
 
+    if args.dump_text:
+        if not args.dump_text.is_file():
+            print(f"[ERR] File not found: {args.dump_text}")
+            sys.exit(1)
+        print(extract_pdf_text(args.dump_text))
+        return
+    
     if args.web:
         serve_web_ui(args.db, host=args.host, port=args.port)
         return
