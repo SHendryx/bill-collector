@@ -151,7 +151,10 @@ def render_dashboard_page(
 <head>
   <meta charset="utf-8">
   <title>Bill Collector — Financial Overview ({scope_label})</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js"
+          integrity="sha384-QNblkbyxBIEDBeWMlGbRmPym07awAt0w3j/IL6gBfgQ85NJYarUUYonyyUpT8zPS"
+          crossorigin="anonymous"></script>
+
   <style>
     body {{ font-family: system-ui, sans-serif; margin: 20px; background: #f6f8fa; color: #1f2328; }}
     .nav {{ display: flex; gap: 12px; margin-bottom: 18px; align-items: center; flex-wrap: wrap; }}
