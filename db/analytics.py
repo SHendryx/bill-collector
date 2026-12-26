@@ -519,3 +519,22 @@ def get_annual_usage_by_meter(
         )
         for row in rows
     ]
+
+
+def get_available_transaction_years(conn: sqlite3.Connection) -> list[str]:
+    """Return all distinct 4-digit years present in the transactions table, newest first.
+
+    Args:
+        conn: Active SQLite database connection.
+
+    Returns:
+        List of 4-digit year strings (e.g., ['2026', '2025']).
+    """
+    rows = conn.execute(
+        """
+        SELECT DISTINCT strftime('%Y', transaction_date) AS year
+        FROM transactions
+        ORDER BY year DESC
+        """
+    ).fetchall()
+    return [row["year"] for row in rows if row["year"]]
