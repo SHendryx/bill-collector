@@ -89,7 +89,7 @@ def test_chwd_parse_legacy_format() -> None:
     parsed = chwd.parse(SAMPLE_LEGACY_CHWD_TEXT, dummy_path)
 
     assert parsed.source_file == dummy_path
-    assert parsed.biller_name == "Citrus Heights Water District"
+    assert parsed.biller_name == "CHWD"
     assert parsed.account_number == "11111 - 0044444"
     assert parsed.amount_due == Decimal("196.58")
     assert parsed.due_date == date(2024, 5, 16)
@@ -112,7 +112,7 @@ def test_chwd_parse_new_xpress_format() -> None:
     parsed = chwd.parse(SAMPLE_NEW_CHWD_TEXT, dummy_path)
 
     assert parsed.source_file == dummy_path
-    assert parsed.biller_name == "Citrus Heights Water District"
+    assert parsed.biller_name == "CHWD"
     assert parsed.account_number == "088888-000"
     assert parsed.amount_due == Decimal("270.83")
     assert parsed.due_date == date(2026, 11, 12)
@@ -139,7 +139,7 @@ def test_parse_real_chwd_bills(pdf_path: Path) -> None:
     parsed = parse_bill_pdf(pdf_path)
 
     assert parsed.source_file == pdf_path
-    assert parsed.biller_name == "Citrus Heights Water District"
+    assert parsed.biller_name == "CHWD"
     assert parsed.account_number
     assert parsed.amount_due > Decimal("0.00")
     assert parsed.end_date >= parsed.start_date
