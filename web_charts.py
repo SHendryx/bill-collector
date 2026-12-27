@@ -53,13 +53,28 @@ def build_dashboard_charts_js(
     sub_values = json.dumps([float(r.total_spent) for r in top_subs])
     year_js = json.dumps(selected_year)
 
+    pie_palette: tuple[str, ...] = (
+    "#f55454",  # Coral Red
+    "#6085eb",  # Periwinkle Blue
+    "#80eb6a",  # Fresh Meadow Green
+    "#f59343",  # Tangerine Orange
+    "#ea6dee",  # Orchid Magenta
+    "#77dce4",  # Bright Aqua Cyan
+    "#f5f051",  # Sunny Lemon Yellow
+    "#9c78f5",  # Soft Violet Indigo
+    "#5ce6b4",  # Mint Seafoam
+    "#f573a8",  # Bubblegum Rose
+    "#c2eb5e",  # Crisp Lime
+    "#f5b851",  # Warm Marigold
+)
+    income_color = ["#42a15d"]
+    expense_color = ["#d1555d"]
+    bar_color = ["#6085eb"]
+
     return f"""<script>
   const activeYear = {year_js};
   const yearSuffix = activeYear ? "&year=" + encodeURIComponent(activeYear) : "";
-  const palette = [
-    "#0969da", "#2da44e", "#bf8700", "#cf222e", "#8250df",
-    "#0e8a16", "#e16f24", "#57606a", "#1b7c83", "#a475f9"
-  ];
+  const palette = {json.dumps(pie_palette)};
 
   const donutLabels = {donut_labels};
   new Chart(document.getElementById("donutChart"), {{
@@ -91,8 +106,8 @@ def build_dashboard_charts_js(
     data: {{
       labels: cfLabels,
       datasets: [
-        {{ label: "Income", data: {cf_income}, backgroundColor: "#2da44e" }},
-        {{ label: "Expenses", data: {cf_expense}, backgroundColor: "#cf222e" }}
+        {{ label: "Income", data: {cf_income}, backgroundColor: {json.dumps(income_color)} }},
+        {{ label: "Expenses", data: {cf_expense}, backgroundColor: {json.dumps(expense_color)} }}
       ]
     }},
     options: {{
@@ -112,7 +127,7 @@ def build_dashboard_charts_js(
     type: "bar",
     data: {{
       labels: subLabels,
-      datasets: [{{ label: "Total Spent ($)", data: {sub_values}, backgroundColor: "#0969da" }}]
+      datasets: [{{ label: "Total Spent ($)", data: {sub_values}, backgroundColor: {json.dumps(bar_color)} }}]
     }},
     options: {{
       indexAxis: "y",
