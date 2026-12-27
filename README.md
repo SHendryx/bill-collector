@@ -1,41 +1,57 @@
 # Bill Collector
 
-A modular personal finance, utility bill, and cash-flow tracker built in Python and SQLite.
+A modular personal finance, utility bill, and cash-flow tracker built in Python and SQLite. It parses PDF utility and mortgage statements (with automatic OCR fallback for scanned documents), imports bank and credit card CSV exports, organizes spending into a two-level category hierarchy, automatically links outgoing payments to utility bills, and serves both a DOS-style interactive CLI menu and a multi-threaded local browser dashboard.
 
-It parses PDF utility and mortgage statements (with automatic OCR fallback for scanned documents), imports bank and credit card CSV exports, organizes spending into a two-level category hierarchy, automatically links outgoing payments to utility bills, and serves both a DOS-style interactive CLI menu and a local browser dashboard.
+> [!NOTE]
+> Designed for lightweight Linux environments without requiring heavy external web frameworks or database servers—built on Python's standard library (`sqlite3`, `http.server`) with `pymupdf` and `pytesseract` for PDF/OCR ingestion.
 
-## Features
+---
 
-- PDF Utility & Mortgage Parsers (parsers/):
-	- Electricity, solar net metering, grid consumption & export meters
-	- Natural gas & electric, including legacy and modern layouts with OCR fallback
-	- Water District — legacy and Xpress Bill Pay formats)
-	- Mortgage (Monthly mortgage statements)
-	- Internet/cable statements
-- Bank & Credit Card CSV Importers (parsers/ & tx_importer.py):
-	- Checking & Savings exports with pre-tagged categories
-	- Credit card exports with automatic debit/credit sign normalization
-	- SHA-256 Deduplication: Prevents duplicate imports across overlapping statements while preserving legitimate identical same-day purchases.
-	- Auto-Linking: Automatically matches outgoing ACH payments to imported utility/mortgage bills (bill_id).
-- Two-Level Category Hierarchy (db/categories.py & categorizer.py):
-	- Supports Primary and Primary/Subcategory paths (preserving slashes inside sub-categories such as Home/Mortgage/Rent).
-	- Persistent merchant keyword override rules (category_rules) applied automatically on future imports.
-- Interactive CLI & Local Web UI (main.py & web_ui.py):
-	- Zero-dependency local HTTP server (http.server) with interactive Chart.js overview charts (/), click-to-drill-down filtering, and bulk checkbox recategorization (/transactions).
+## Key Features
 
-Project Structure
-```
+### Supported Parsers (`parsers/`)
+
+| Source Type | Biller / Institution | Formats & Capabilities |
+| :--- | :--- | :--- |
+| **PDF Utility** | **SMUD** | Electricity, solar net metering, grid consumption & export meters |
+| **PDF Utility** | **PG&E** | Natural gas & electric (legacy and modern layouts with 300-DPI OCR fallback) |
+| **PDF Utility** | **CHWD** | Citrus Heights Water District (legacy and Xpress Bill Pay formats) |
+| **PDF Mortgage** | **Guild Mortgage** | Monthly mortgage statements |
+| **PDF Telecom** | **Xfinity** | Monthly internet/cable statements |
+| **Bank CSV** | **Golden 1 Credit Union** | Checking & Savings exports with pre-tagged categories |
+| **Card CSV** | **Citi Costco Visa** | Credit card exports with automatic debit/credit sign normalization |
+
+### Core Capabilities
+
+- [x] **SHA-256 Deduplication:** Prevents duplicate imports across overlapping statements while preserving legitimate identical same-day purchases.
+- [x] **Automatic Bill Linking:** Matches outgoing ACH bank payments to imported utility and mortgage bills (`bill_id`).
+- [x] **Two-Level Category Hierarchy (`db/categories.py`):** Supports `Primary` and `Primary/Subcategory` paths (preserving slashes inside sub-categories such as `Home/Mortgage/Rent`).
+- [x] **Persistent Keyword Rules (`category_rules`):** Saves merchant keyword overrides that automatically categorize future CSV imports.
+- [x] **Multi-Threaded Local Web UI (`web/`):** Built with `ThreadingHTTPServer`, SRI-pinned Chart.js visualizations, and click-to-drill-down filtering across three pages:
+  - **Overview Dashboard (`/`):** Year selector, `Exclude Mortgage/Rent` toggle, KPI summary cards, and interactive donut/bar charts.
+  - **Transactions & Categorizer (`/transactions`):** Multi-filter search, bulk checkbox recategorization, and persistent rule creation.
+  - **Bills & Meters (`/bills`):** Multi-biller monthly trend chart with click-to-edit drill-down for bill dates, amounts, meter readings, and meter labels.
+
+---
+
+## Project Structure
+
+~~~text
 bill_collector/
 ├── main.py                     # Interactive CLI menu and batch import entry point
 ├── importer.py                 # PDF bill ingestion pipeline with OCR fallback
 ├── tx_importer.py              # CSV transaction ingestion pipeline & bill auto-linker
 ├── categorizer.py              # CLI & helper functions for recategorizing & keyword rules
 ├── dashboard.py                # Terminal tables for utility usage & cash-flow analytics
-├── label_meter.py              # CLI utility for labeling and merging meter OCR-typos
-├── web_ui.py                   # Local HTTP server for browser dashboard & categorizer
-├── web_dashboard_template.py   # Overview dashboard HTML template
-├── web_charts.py               # Chart.js configuration and click-to-drill-down handlers
-├── web_templates.py            # Transaction filter & bulk recategorizer HTML template
+├── label_meter.py              # CLI utility for labeling and merging OCR-typo meters
+├── web/
+│   ├── __init__.py             # Package entry point exporting serve_web_ui
+│   ├── server.py               # Multi-threaded HTTP server & request router
+│   ├── charts.py               # Chart.js configuration, color palette & click handlers
+│   ├── bills_queries.py        # SQL queries & inline update helpers for /bills
+│   ├── dashboard_template.py   # Overview dashboard HTML template
+│   ├── bills_template.py       # Bills & Meters HTML template
+│   └── tx_template.py          # Transaction filter & bulk recategorizer HTML template
 ├── db/
 │   ├── schemas/                # Sequential SQLite schema files (01_billers .. 08_category_rules)
 │   ├── analytics.py            # Cash-flow, category rollup, YoY spend & meter usage queries
@@ -43,84 +59,103 @@ bill_collector/
 │   └── transactions.py         # Transaction CRUD & hash deduplication queries
 ├── models/                     # Pure Python dataclasses (Biller, Account, Bill, Meter, Category, Transaction)
 ├── parsers/                    # Modular PDF & CSV parser implementations
-└── tests/                      # Automated pytest suite (60 tests)
-```
+└── tests/                      # Automated pytest suite (62 tests)
+~~~
+---
 
 ## Quick Start & Common Commands
 
-
 ### 1. Interactive Menu (Default)
 
-```bash
+~~~bash
 python main.py
-```
+~~~
 
 ### 2. Batch Import PDFs & CSVs from CLI
 
-Import PDFs first so outgoing bank transactions automatically link to existing bills:  
-```bash
+> [!TIP]
+> Import PDF bills **before** bank/card CSVs so outgoing ACH payments automatically link to existing bills in `billing.db`.
+
+~~~bash
 python main.py ./bills/smud ./bills/pge ./bills/chwd ./bills/guild ./bills/xfinity -r --report --csv ./bills/golden1 ./bills/citi_costco
-```
+~~~
 
 ### 3. Launch the Local Web UI
 
-Start the server:
-```bash
-python main.py --web
-```
+Start the server on your host/VM:
 
-If using a devbox, forward a local port over SSH from your desktop/laptop (using 8080 locally if 8000 is reserved):  
-```bash
+~~~bash
+python main.py --web
+~~~
+
+If running on a remote VM, forward a local port over SSH from your desktop/laptop:
+
+~~~bash
 ssh -L 8080:127.0.0.1:8000 user@your-dev-vm-ip
-```
-Open http://127.0.0.1:8080 in your browser.
+~~~
+
+Then open **`http://127.0.0.1:8080`** in your browser.
 
 ### 4. Terminal Dashboards
-```bash
-python dashboard.py                        # Utility bills, YoY spending & meter unit costs
-python dashboard.py --biller BILLER_NAME   # Filter utility dashboard by biller
-python dashboard.py --cashflow --year 2025 # Monthly cash flow & category spending
-```
+
+~~~bash
+python dashboard.py                         # Utility bills, YoY spending & meter unit costs
+python dashboard.py --biller SMUD           # Filter utility dashboard by biller
+python dashboard.py --cashflow --year 2025  # Monthly cash flow & category spending
+~~~
 
 ### 5. Recategorize Transactions & Manage Categories (CLI)
-```bash
-python categorizer.py                                                    # List category tree
-python categorizer.py --inspect "Utilities/Phone"                        # View transactions in category
-python categorizer.py --keyword "GOOGLE FI" --category "Utilities/Phone" # Bulk update + save rule
-python categorizer.py --delete-category "Category/Unused"                # Delete empty category
-```
+
+~~~bash
+python categorizer.py                                                     # List category tree
+python categorizer.py --inspect "Utilities/Phone"                         # View transactions in category
+python categorizer.py --keyword "GOOGLE *FI" --category "Utilities/Phone" # Bulk update + save rule
+python categorizer.py --delete-category "Category/Unused"                 # Delete empty category
+~~~
 
 ### 6. Manage Utility Meters
-```bash
-python label_meter.py                                               # List all meters
-python label_meter.py --meter 1234567 --label "Solar Export"        # Label a meter
-python label_meter.py --merge-from BAD_NUM --merge-into GOOD_NUM    # Change/update meter number
-```
+
+~~~bash
+python label_meter.py                                           # List all meters
+python label_meter.py --meter 1234567 --label "Solar Export"    # Label a meter
+python label_meter.py --merge-from BAD_NUM --merge-into GOOD_NUM # Merge OCR-typo meter
+~~~
 
 ### 7. Inspect Raw PDF Text (Parser Debugging)
 
 Extract and print the exact text (with automatic Tesseract OCR fallback) that the parsers see for any PDF bill:
-```bash
+
+~~~bash
 python main.py --dump-text "bills/path/to/bill.pdf"
-```
+~~~
 
-### 8. Testing & Security Maintenance
+---
 
-Run Automated Test Suite
-```bash
+## Testing & Security Maintenance
+
+### Automated Test Suite
+
+Run all 62 unit and parser tests against isolated temporary SQLite fixtures:
+
+~~~bash
 python -m pytest -v
-```
+~~~
 
-### 9. File Permissions & Auditing
+### File Permissions & Dependency Auditing
 
-Keep your SQLite database and raw statement folders restricted to your user account:
-```bash
+> [!IMPORTANT]
+> Never commit `billing.db` or your live `bills/` statement directory to version control. Ensure both remain listed in `.gitignore`.
+
+Restrict local file permissions on Linux:
+
+~~~bash
 chmod 600 billing.db
 chmod 700 bills
-```
+~~~
 
-Run static security and dependency checks periodically:
-```bash
+Run static security analysis and dependency vulnerability checks periodically:
+
+~~~bash
 bandit -r . -x ./.venv,./tests
 pip-audit
-```
+~~~
