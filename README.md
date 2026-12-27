@@ -94,7 +94,7 @@ python categorizer.py --delete-category "Category/Unused"                # Delet
 ```bash
 python label_meter.py                                               # List all meters
 python label_meter.py --meter 1234567 --label "Solar Export"        # Label a meter
-python label_meter.py --merge-from BAD_NUM --merge-into GOOD_NUM    # Merge OCR-typo meter
+python label_meter.py --merge-from BAD_NUM --merge-into GOOD_NUM    # Change/update meter number
 ```
 
 ### 7. Inspect Raw PDF Text (Parser Debugging)
