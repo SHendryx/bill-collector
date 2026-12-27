@@ -17,6 +17,16 @@ from db.analytics import (
     get_monthly_cash_flow,
     get_spending_by_category,
 )
+from web_bills_queries import (
+    list_biller_names,
+    list_meters_summary,
+    query_bills_with_readings,
+    query_readings_by_bill_ids,
+    update_bill_record,
+    update_meter_label,
+    update_meter_reading_value,
+)
+from web_bills_template import render_bills_page
 from web_dashboard_template import render_dashboard_page
 from web_templates import render_categorizer_page
 
@@ -125,6 +135,29 @@ class ThreadedBillServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+def _render_bills_view(
+    conn: sqlite3.Connection,
+    biller: str = "",
+    year: str = "",
+    banner: str = "",
+) -> str:
+    """Fetch bills, readings, and meters and render the /bills HTML page."""
+    bills = query_bills_with_readings(conn, biller=biller, year=year)
+    bill_ids = [row["bill_id"] for row in bills]
+    readings_by_bill = query_readings_by_bill_ids(conn, bill_ids)
+    meters = list_meters_summary(conn)
+    biller_names = list_biller_names(conn)
+    return render_bills_page(
+        bills=bills,
+        readings_by_bill=readings_by_bill,
+        meters=meters,
+        biller_names=biller_names,
+        biller_filter=biller,
+        year_filter=year,
+        banner=banner,
+    )
+
+
 def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> None:
     """Start the local HTTP server for browsing and recategorizing transactions.
 
@@ -164,6 +197,14 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
                 self.end_headers()
                 return
             qs = parse_qs(parsed.query)
+            
+            if parsed.path == "/bills":
+                biller = qs.get("biller", [""])[0]
+                year = qs.get("year", [""])[0]
+                with closing(get_connection(db_path)) as conn:
+                    page = _render_bills_view(conn, biller=biller, year=year)
+                self._send_html(page)
+                return
 
             if parsed.path == "/transactions":
                 search = qs.get("search", [""])[0]
@@ -240,6 +281,47 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             form = parse_qs(self.rfile.read(length).decode("utf-8"))
+            parsed = urlparse(self.path)
+            
+            if parsed.path.startswith("/bills/"):
+                biller = form.get("biller", [""])[0]
+                year = form.get("year", [""])[0]
+                with closing(get_connection(db_path)) as conn:
+                    try:
+                        if parsed.path == "/bills/update-bill":
+                            update_bill_record(
+                                conn,
+                                bill_id=int(form["bill_id"][0]),
+                                start_date_str=form.get("start_date", [""])[0],
+                                end_date_str=form["end_date"][0],
+                                due_date_str=form.get("due_date", [""])[0],
+                                amount_due_str=form["amount_due"][0],
+                            )
+                            msg = f"Updated bill #{form['bill_id'][0]}."
+                        elif parsed.path == "/bills/update-reading":
+                            update_meter_reading_value(
+                                conn,
+                                reading_id=int(form["reading_id"][0]),
+                                usage_str=form["usage"][0],
+                            )
+                            msg = f"Updated meter reading #{form['reading_id'][0]}."
+                        elif parsed.path == "/bills/update-meter":
+                            update_meter_label(
+                                conn,
+                                meter_id=int(form["meter_id"][0]),
+                                label=form.get("label", [""])[0],
+                            )
+                            msg = f"Updated meter #{form['meter_id'][0]} label."
+                        else:
+                            msg = "Unknown bills action."
+                    except (KeyError, ValueError) as exc:
+                        msg = f"Invalid input: {exc}"
+
+                    page = _render_bills_view(
+                        conn, biller=biller, year=year, banner=msg
+                    )
+                self._send_html(page)
+                return
 
             new_cat = form.get("new_category", [""])[0].strip()
             tx_ids = [int(x) for x in form.get("tx_id", []) if x.isdigit()]

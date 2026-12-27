@@ -97,10 +97,11 @@ def render_categorizer_page(
   </script>
 </head>
 <body>
-<div style="display:flex; gap:12px; margin-bottom:16px;">
-  <a href="/" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#fff; color:#0969da; border:1px solid #d0d7de; text-decoration:none;">Overview Dashboard</a>
-  <a href="/transactions" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#0969da; color:#fff; text-decoration:none;">Transactions &amp; Categorizer</a>
-</div>
+  <div style="display:flex; gap:12px; margin-bottom:16px;">
+    <a href="/" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#fff; color:#0969da; border:1px solid #d0d7de; text-decoration:none;">Overview Dashboard</a>
+    <a href="/transactions" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#0969da; color:#fff; text-decoration:none;">Transactions &amp; Categorizer</a>
+    <a href="/bills" style="padding:8px 14px; border-radius:6px; font-weight:600; background:#fff; color:#0969da; border:1px solid #d0d7de; text-decoration:none;">Bills &amp; Meters</a>
+  </div>
   <h1>Bill Collector — Transaction Categorizer</h1>
   {banner_html}
   <div class="card">
