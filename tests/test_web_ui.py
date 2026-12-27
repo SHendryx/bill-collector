@@ -17,9 +17,28 @@ from db.analytics import (
     get_spending_by_category,
 )
 from db.billers import create_biller
+from db.bills import create_bill
 from db.categories import get_or_create_category
+from db.meters import create_meter
 from db.transactions import create_transaction
-from models import Account, Biller, Transaction
+from models import (
+    Account,
+    Bill,
+    Biller,
+    Meter,
+    Transaction,
+    UnitOfMeasure,
+)
+from web_bills_queries import (
+    list_biller_names,
+    list_meters_summary,
+    query_bills_with_readings,
+    query_readings_by_bill_ids,
+    update_bill_record,
+    update_meter_label,
+    update_meter_reading_value,
+)
+from web_bills_template import render_bills_page
 from web_dashboard_template import render_dashboard_page
 from web_templates import render_categorizer_page
 from web_ui import _get_category_paths, _query_transactions
@@ -153,3 +172,130 @@ def test_render_categorizer_and_dashboard_html(
     assert "$2,000.00" in dash_html
     assert "$165.50" in dash_html
     assert "/transactions?category=Food%20%26%20Drink/Dining%20Out" in dash_html
+
+def test_bills_page_queries_and_updates(db_conn: sqlite3.Connection) -> None:
+    """Verify /bills queries exclude banks without bills and persist inline edits."""
+    bank = create_biller(db_conn, Biller(name="Golden 1 Credit Union"))
+    assert bank.id is not None
+    create_account(db_conn, Account(number="*******971624", biller_id=bank.id))
+
+    smud = create_biller(db_conn, Biller(name="SMUD"))
+    assert smud.id is not None
+    smud_acct = create_account(db_conn, Account(number="7022899", biller_id=smud.id))
+    assert smud_acct.id is not None
+
+    meter_grid = create_meter(
+        db_conn,
+        Meter(
+            account_id=smud_acct.id,
+            number="99001122",
+            unit_of_measure=UnitOfMeasure.KWH,
+            label="Grid Consumption",
+        ),
+    )
+    meter_solar = create_meter(
+        db_conn,
+        Meter(
+            account_id=smud_acct.id,
+            number="11002233",
+            unit_of_measure=UnitOfMeasure.KWH,
+            label="Solar Generation",
+        ),
+    )
+    assert meter_grid.id is not None and meter_solar.id is not None
+
+    bill = create_bill(
+        db_conn,
+        Bill(
+            account_id=smud_acct.id,
+            start_date=date(2025, 6, 21),
+            end_date=date(2025, 7, 22),
+            due_date=date(2025, 8, 20),
+            amount_due=Decimal("234.90"),
+        ),
+    )
+    assert bill.id is not None
+
+    with db_conn:
+        r_solar_id = db_conn.execute(
+            "INSERT INTO meter_readings (bill_id, meter_id, usage) VALUES (?, ?, ?)",
+            (bill.id, meter_solar.id, 72200),
+        ).lastrowid
+        r_grid_id = db_conn.execute(
+            "INSERT INTO meter_readings (bill_id, meter_id, usage) VALUES (?, ?, ?)",
+            (bill.id, meter_grid.id, 107000),
+        ).lastrowid
+    assert r_solar_id is not None and r_grid_id is not None
+
+    # Only billers with actual bills appear in the dropdown
+    assert list_biller_names(db_conn) == ["SMUD"]
+
+    # Readings sort alphabetically by label ('Grid Consumption' before 'Solar Generation')
+    readings = query_readings_by_bill_ids(db_conn, [bill.id])[bill.id]
+    assert [r["meter_label"] for r in readings] == [
+        "Grid Consumption",
+        "Solar Generation",
+    ]
+
+    # Test inline bill, reading, and meter label updates
+    update_bill_record(
+        db_conn,
+        bill_id=bill.id,
+        start_date_str="2025-06-21",
+        end_date_str="2025-07-22",
+        due_date_str="2025-08-21",
+        amount_due_str="235.00",
+    )
+    update_meter_reading_value(db_conn, reading_id=r_grid_id, usage_str="1075.50")
+    update_meter_label(db_conn, meter_id=meter_solar.id, label="Solar Export")
+
+    updated_bills = query_bills_with_readings(db_conn, biller="SMUD", month="2025-07")
+    assert len(updated_bills) == 1
+    assert updated_bills[0]["amount_due"] == Decimal("235.00")
+
+    updated_readings = query_readings_by_bill_ids(db_conn, [bill.id])[bill.id]
+    assert updated_readings[0]["usage"] == Decimal("1075.50")
+    assert updated_readings[1]["meter_label"] == "Solar Export"
+
+def test_render_bills_page_drilldown_visibility(db_conn: sqlite3.Connection) -> None:
+    """Verify /bills hides edit table until a drill-down filter is active."""
+    smud = create_biller(db_conn, Biller(name="SMUD"))
+    assert smud.id is not None
+    acct = create_account(db_conn, Account(number="7022899", biller_id=smud.id))
+    assert acct.id is not None
+    bill = create_bill(
+        db_conn,
+        Bill(
+            account_id=acct.id,
+            start_date=date(2025, 6, 21),
+            end_date=date(2025, 7, 22),
+            due_date=date(2025, 8, 20),
+            amount_due=Decimal("234.90"),
+        ),
+    )
+    assert bill.id is not None
+
+    meters = list_meters_summary(db_conn)
+    landing_html = render_bills_page(
+        bills=[],
+        readings_by_bill={},
+        meters=meters,
+        biller_names=["SMUD"],
+        chart_months=["2025-07"],
+        chart_series={"SMUD": [234.90]},
+    )
+    assert "Click any point on the chart above" in landing_html
+    assert "Editable Bill Statements" not in landing_html
+
+    bills = query_bills_with_readings(db_conn, biller="SMUD")
+    drilldown_html = render_bills_page(
+        bills=bills,
+        readings_by_bill={},
+        meters=meters,
+        biller_names=["SMUD"],
+        chart_months=["2025-07"],
+        chart_series={"SMUD": [234.90]},
+        biller_filter="SMUD",
+    )
+    assert "Editable Bill Statements (1 matching)" in drilldown_html
+    assert "234.90" in drilldown_html
