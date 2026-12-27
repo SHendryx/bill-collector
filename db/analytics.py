@@ -101,7 +101,9 @@ def get_spending_by_category(
     conn: sqlite3.Connection,
     year_filter: str | None = None,
     group_by_primary: bool = False,
+    exclude_mortgage: bool = False,
 ) -> list[CategorySpendSummary]:
+
     """Summarize total expenses by primary category or full Primary/Subcategory path.
 
     Args:
@@ -134,10 +136,13 @@ def get_spending_by_category(
         WHERE t.amount < 0
           AND COALESCE(c.is_transfer, 0) = 0
     """
-    params: tuple[str, ...] = ()
+    params: list[str] = []
     if year_filter:
         sql += " AND strftime('%Y', t.transaction_date) = ?"
-        params = (year_filter,)
+        params.append(year_filter)
+    if exclude_mortgage:
+        sql += " AND LOWER(COALESCE(c.name, '')) != 'mortgage/rent'"
+
 
     sql += " GROUP BY category_name ORDER BY SUM(ABS(t.amount)) DESC"
     rows = conn.execute(sql, params).fetchall()
@@ -168,12 +173,14 @@ def get_spending_by_category(
 def get_monthly_cash_flow(
     conn: sqlite3.Connection,
     year_filter: str | None = None,
+    exclude_mortgage: bool = False,
 ) -> list[MonthlyCashFlow]:
     """Calculate monthly income, expenses, and net cash flow excluding transfers.
 
     Args:
         conn: Active SQLite database connection.
         year_filter: Optional 4-digit year string (e.g., '2025') to filter rows.
+        exclude_mortgage: When True, excludes 'Mortgage/Rent' transactions.
 
     Returns:
         List of MonthlyCashFlow records ordered newest month first.
@@ -181,20 +188,21 @@ def get_monthly_cash_flow(
     sql = """
         SELECT
             strftime('%Y-%m', t.transaction_date) AS year_month,
-            COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0) AS "income [DECIMAL]",
-            COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount) ELSE 0 END), 0) AS "expenses [DECIMAL]"
+            SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END) AS "income [DECIMAL]",
+            SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount) ELSE 0 END) AS "expenses [DECIMAL]"
         FROM transactions t
         LEFT JOIN categories c ON t.category_id = c.id
         WHERE COALESCE(c.is_transfer, 0) = 0
     """
-    params: tuple[str, ...] = ()
+    params: list[str] = []
     if year_filter:
         sql += " AND strftime('%Y', t.transaction_date) = ?"
-        params = (year_filter,)
+        params.append(year_filter)
+    if exclude_mortgage:
+        sql += " AND LOWER(COALESCE(c.name, '')) != 'mortgage/rent'"
 
     sql += " GROUP BY year_month ORDER BY year_month DESC"
     rows = conn.execute(sql, params).fetchall()
-
     return [
         MonthlyCashFlow(
             year_month=row["year_month"],

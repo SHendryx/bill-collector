@@ -184,6 +184,8 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
                 return
 
             raw_year = qs.get("year", [None])[0]
+            exclude_mortgage = qs.get("exclude_mortgage", [""])[0] == "1"
+
             with closing(get_connection(db_path)) as conn:
                 available_years = get_available_transaction_years(conn)
                 current_year = str(date.today().year)
@@ -200,18 +202,28 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
                     selected_year = ""
 
                 year_arg = selected_year or None
-                cashflow = get_monthly_cash_flow(conn, year_filter=year_arg)
+                cashflow = get_monthly_cash_flow(
+                    conn,
+                    year_filter=year_arg,
+                    exclude_mortgage=exclude_mortgage,
+                )
                 primary_cats = get_spending_by_category(
-                    conn, year_filter=year_arg, group_by_primary=True
+                    conn,
+                    year_filter=year_arg,
+                    group_by_primary=True,
+                    exclude_mortgage=exclude_mortgage,
                 )
                 sub_cats = get_spending_by_category(
-                    conn, year_filter=year_arg, group_by_primary=False
+                    conn,
+                    year_filter=year_arg,
+                    group_by_primary=False,
+                    exclude_mortgage=exclude_mortgage,
                 )
                 annual_bills = get_annual_spending_by_biller(conn)
                 annual_usage = get_annual_usage_by_meter(conn)
                 if selected_year:
                     annual_bills = [r for r in annual_bills if r.year == selected_year]
-                annual_usage = [r for r in annual_usage if r.year == selected_year]
+                    annual_usage = [r for r in annual_usage if r.year == selected_year]
 
                 page = render_dashboard_page(
                     cashflow,
@@ -221,6 +233,7 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
                     annual_usage,
                     available_years,
                     selected_year,
+                    exclude_mortgage,
                 )
             self._send_html(page)
 

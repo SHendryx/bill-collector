@@ -97,6 +97,7 @@ def render_dashboard_page(
     annual_usage: list[AnnualMeterUsage],
     available_years: list[str],
     selected_year: str = "",
+    exclude_mortgage: bool = False,
 ) -> str:
     """Render the visual financial overview landing page with interactive charts."""
     year_options = [
@@ -184,7 +185,11 @@ def render_dashboard_page(
   <div class="nav">
     <a href="/" class="active">Overview Dashboard</a>
     <a href="/transactions">Transactions &amp; Categorizer</a>
-    <form method="GET" action="/" style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+    <form method="GET" action="/" style="margin-left:auto; display:flex; gap:12px; align-items:center;">
+      <label style="font-size:14px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;">
+        <input type="checkbox" name="exclude_mortgage" value="1"{' checked' if exclude_mortgage else ''} onchange="this.form.submit()">
+        Exclude Mortgage/Rent
+      </label>
       <label for="year-select" style="font-weight:600; font-size:14px;">Year:</label>
       <select id="year-select" name="year" onchange="this.form.submit()">
         {''.join(year_options)}
