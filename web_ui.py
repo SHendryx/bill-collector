@@ -21,6 +21,7 @@ from web_bills_queries import (
     list_biller_names,
     list_meters_summary,
     query_bills_with_readings,
+    query_monthly_biller_series,
     query_readings_by_bill_ids,
     update_bill_record,
     update_meter_label,
@@ -139,21 +140,33 @@ def _render_bills_view(
     conn: sqlite3.Connection,
     biller: str = "",
     year: str = "",
+    month: str = "",
     banner: str = "",
 ) -> str:
-    """Fetch bills, readings, and meters and render the /bills HTML page."""
-    bills = query_bills_with_readings(conn, biller=biller, year=year)
+    """Fetch bills, chart series, and meters and render the /bills HTML page."""
+    has_drilldown = bool(biller or year or month)
+    bills = (
+        query_bills_with_readings(conn, biller=biller, year=year, month=month)
+        if has_drilldown
+        else []
+    )
     bill_ids = [row["bill_id"] for row in bills]
     readings_by_bill = query_readings_by_bill_ids(conn, bill_ids)
     meters = list_meters_summary(conn)
     biller_names = list_biller_names(conn)
+    chart_months, chart_series = query_monthly_biller_series(
+        conn, biller=biller, year=year
+    )
     return render_bills_page(
         bills=bills,
         readings_by_bill=readings_by_bill,
         meters=meters,
         biller_names=biller_names,
+        chart_months=chart_months,
+        chart_series=chart_series,
         biller_filter=biller,
         year_filter=year,
+        month_filter=month,
         banner=banner,
     )
 
@@ -201,8 +214,9 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
             if parsed.path == "/bills":
                 biller = qs.get("biller", [""])[0]
                 year = qs.get("year", [""])[0]
+                month = qs.get("month", [""])[0]
                 with closing(get_connection(db_path)) as conn:
-                    page = _render_bills_view(conn, biller=biller, year=year)
+                    page = _render_bills_view(conn, biller=biller, year=year, month=month)
                 self._send_html(page)
                 return
 

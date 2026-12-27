@@ -4,6 +4,24 @@ import json
 
 from db.analytics import CategorySpendSummary, MonthlyCashFlow
 
+CHART_PALETTE: tuple[str, ...] = (
+    "#f55454",  # Coral Red
+    "#6085eb",  # Periwinkle Blue
+    "#80eb6a",  # Fresh Meadow Green
+    "#f59343",  # Tangerine Orange
+    "#ea6dee",  # Orchid Magenta
+    "#77dce4",  # Bright Aqua Cyan
+    "#f5f051",  # Sunny Lemon Yellow
+    "#9c78f5",  # Soft Violet Indigo
+    "#5ce6b4",  # Mint Seafoam
+    "#f573a8",  # Bubblegum Rose
+    "#c2eb5e",  # Crisp Lime
+    "#f5b851",  # Warm Marigold
+)
+INCOME_COLOR = ["#42a15d"]
+EXPENSE_COLOR = ["#d1555d"]
+BAR_COLOR = ["#6085eb"]
+
 
 def build_dashboard_charts_js(
     cashflow: list[MonthlyCashFlow],
@@ -53,28 +71,10 @@ def build_dashboard_charts_js(
     sub_values = json.dumps([float(r.total_spent) for r in top_subs])
     year_js = json.dumps(selected_year)
 
-    pie_palette: tuple[str, ...] = (
-    "#f55454",  # Coral Red
-    "#6085eb",  # Periwinkle Blue
-    "#80eb6a",  # Fresh Meadow Green
-    "#f59343",  # Tangerine Orange
-    "#ea6dee",  # Orchid Magenta
-    "#77dce4",  # Bright Aqua Cyan
-    "#f5f051",  # Sunny Lemon Yellow
-    "#9c78f5",  # Soft Violet Indigo
-    "#5ce6b4",  # Mint Seafoam
-    "#f573a8",  # Bubblegum Rose
-    "#c2eb5e",  # Crisp Lime
-    "#f5b851",  # Warm Marigold
-)
-    income_color = ["#42a15d"]
-    expense_color = ["#d1555d"]
-    bar_color = ["#6085eb"]
-
     return f"""<script>
   const activeYear = {year_js};
   const yearSuffix = activeYear ? "&year=" + encodeURIComponent(activeYear) : "";
-  const palette = {json.dumps(pie_palette)};
+  const palette = {json.dumps(CHART_PALETTE)};
 
   const donutLabels = {donut_labels};
   new Chart(document.getElementById("donutChart"), {{
@@ -106,8 +106,8 @@ def build_dashboard_charts_js(
     data: {{
       labels: cfLabels,
       datasets: [
-        {{ label: "Income", data: {cf_income}, backgroundColor: {json.dumps(income_color)} }},
-        {{ label: "Expenses", data: {cf_expense}, backgroundColor: {json.dumps(expense_color)} }}
+        {{ label: "Income", data: {cf_income}, backgroundColor: {json.dumps(INCOME_COLOR)} }},
+        {{ label: "Expenses", data: {cf_expense}, backgroundColor: {json.dumps(EXPENSE_COLOR)} }}
       ]
     }},
     options: {{
@@ -127,7 +127,7 @@ def build_dashboard_charts_js(
     type: "bar",
     data: {{
       labels: subLabels,
-      datasets: [{{ label: "Total Spent ($)", data: {sub_values}, backgroundColor: {json.dumps(bar_color)} }}]
+      datasets: [{{ label: "Total Spent ($)", data: {sub_values}, backgroundColor: {json.dumps(BAR_COLOR)} }}]
     }},
     options: {{
       indexAxis: "y",
@@ -138,6 +138,72 @@ def build_dashboard_charts_js(
         if (elements.length > 0) {{
           const cat = subLabels[elements[0].index];
           window.location.href = "/transactions?category=" + encodeURIComponent(cat) + yearSuffix;
+        }}
+      }}
+    }}
+  }});
+</script>"""
+
+def build_bills_line_chart_js(
+    months: list[str],
+    series: dict[str, list[float | None]],
+    year_filter: str = "",
+) -> str:
+    """Build the Chart.js multi-series line chart script for monthly biller trends.
+
+    Args:
+        months: Sorted list of 'YYYY-MM' labels.
+        series: Mapping of biller_name -> list of monthly totals (or None).
+        year_filter: Optional active 4-digit year filter.
+
+    Returns:
+        HTML <script> block initializing the clickable multi-biller line chart.
+    """
+    datasets = []
+    for idx, (biller_name, values) in enumerate(series.items()):
+        color = CHART_PALETTE[idx % len(CHART_PALETTE)]
+        datasets.append(
+            {
+                "label": biller_name,
+                "data": values,
+                "borderColor": color,
+                "backgroundColor": color,
+                "tension": 0.25,
+                "spanGaps": True,
+                "pointRadius": 4,
+                "pointHoverRadius": 7,
+                "hidden": biller_name.lower() == "guild mortgage" and len(series) > 1,
+            }
+        )
+
+    labels_json = json.dumps(months)
+    datasets_json = json.dumps(datasets)
+    year_js = json.dumps(year_filter)
+
+    return f"""<script>
+  const billMonths = {labels_json};
+  const billDatasets = {datasets_json};
+  const activeBillYear = {year_js};
+
+  new Chart(document.getElementById("billsLineChart"), {{
+    type: "line",
+    data: {{
+      labels: billMonths,
+      datasets: billDatasets
+    }},
+    options: {{
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: {{ mode: "nearest", intersect: true }},
+      onClick: (_, elements) => {{
+        if (elements.length > 0) {{
+          const hit = elements[0];
+          const biller = billDatasets[hit.datasetIndex].label;
+          const month = billMonths[hit.index];
+          const yrPart = activeBillYear ? "&year=" + encodeURIComponent(activeBillYear) : "";
+          window.location.href =
+            "/bills?biller=" + encodeURIComponent(biller) +
+            "&month=" + encodeURIComponent(month) + yrPart;
         }}
       }}
     }}

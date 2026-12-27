@@ -3,6 +3,9 @@
 import html
 import sqlite3
 
+from web_charts import build_bills_line_chart_js
+
+
 def _build_meters_table_rows(
     meters: list[sqlite3.Row], biller_filter: str, year_filter: str
 ) -> str:
@@ -97,10 +100,14 @@ def render_bills_page(
     readings_by_bill: dict[int, list[sqlite3.Row]],
     meters: list[sqlite3.Row],
     biller_names: list[str],
+    chart_months: list[str],
+    chart_series: dict[str, list[float | None]],
     biller_filter: str = "",
     year_filter: str = "",
+    month_filter: str = "",
     banner: str = "",
 ) -> str:
+
     """Render the complete Bills & Meters management HTML page.
 
     Args:
@@ -127,12 +134,44 @@ def render_bills_page(
         bills, readings_by_bill, biller_filter, year_filter
     )
     banner_html = f'<div class="banner">{html.escape(banner)}</div>' if banner else ""
+    
+    has_drilldown = bool(biller_filter or year_filter or month_filter)
+    if has_drilldown:
+        bill_rows = _build_bills_table_rows(
+            bills, readings_by_bill, biller_filter, year_filter
+        )
+        bills_section = f"""
+        <div class="card">
+          <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+            <h2 style="border:none; margin:0; padding:0;">Editable Bill Statements ({len(bills)} matching)</h2>
+            <a href="/bills" style="font-size:13px; color:#0969da;">Clear Drill-Down</a>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Biller / Account</th><th>Start Date</th><th>End Date</th><th>Due Date</th>
+                <th class="num">Amount Due ($)</th><th>Meter Readings</th><th>Status / Action</th>
+              </tr>
+            </thead>
+            <tbody>{bill_rows}</tbody>
+          </table>
+        </div>"""
+    else:
+        bills_section = """
+        <div class="card" style="text-align:center; color:#57606a; padding:24px;">
+          <strong>Click any point on the chart above</strong> (or choose a Biller / Year / Month filter) to inspect and edit individual bills.
+        </div>"""
+
+    chart_js = build_bills_line_chart_js(chart_months, chart_series, year_filter)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Bill Collector — Bills &amp; Meters</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js"
+          integrity="sha384-QNblkbyxBIEDBeWMlGbRmPym07awAt0w3j/IL6gBfgQ85NJYarUUYonyyUpT8zPS"
+          crossorigin="anonymous"></script>
   <style>
     body {{ font-family: system-ui, sans-serif; margin: 20px; background: #f6f8fa; color: #1f2328; }}
     .nav {{ display: flex; gap: 12px; margin-bottom: 18px; align-items: center; flex-wrap: wrap; }}
@@ -140,6 +179,7 @@ def render_bills_page(
     .nav a.active {{ background: #0969da; color: #fff; border-color: #0969da; }}
     .card {{ background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; margin-bottom: 16px; }}
     h2 {{ margin-top: 0; font-size: 16px; border-bottom: 1px solid #d8dee4; padding-bottom: 8px; }}
+    .chart-box {{ position: relative; height: 320px; }}
     .row {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}
     .inline-form {{ display: inline-flex; gap: 6px; align-items: center; }}
     input[type="text"], input[type="date"], select {{ padding: 5px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; }}
@@ -167,6 +207,24 @@ def render_bills_page(
   {banner_html}
 
   <div class="card">
+    <h2>Filter Bill Statements</h2>
+    <form method="GET" action="/bills" class="row">
+      <select name="biller">{''.join(biller_opts)}</select>
+      <input type="text" name="year" placeholder="Year (e.g. 2025)" value="{html.escape(year_filter)}" size="14">
+      <input type="text" name="month" placeholder="Month (2025-08)" value="{html.escape(month_filter)}" size="14">
+      <button type="submit">Filter</button>
+      <a href="/bills"><button type="button" class="secondary">Reset</button></a>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Monthly Bill Amounts by Biller (Click any point to inspect &amp; edit)</h2>
+    <div class="chart-box"><canvas id="billsLineChart"></canvas></div>
+  </div>
+
+  {bills_section}
+
+  <div class="card">
     <h2>Utility Meters &amp; Labels</h2>
     <table>
       <thead>
@@ -175,33 +233,7 @@ def render_bills_page(
       <tbody>{meter_rows}</tbody>
     </table>
   </div>
+  {chart_js}
 
-  <div class="card">
-    <h2>Filter Bill Statements</h2>
-    <form method="GET" action="/bills" class="row">
-      <select name="biller">{''.join(biller_opts)}</select>
-      <input type="text" name="year" placeholder="Year (e.g. 2025)" value="{html.escape(year_filter)}" size="14">
-      <button type="submit">Filter</button>
-      <a href="/bills"><button type="button" class="secondary">Reset</button></a>
-    </form>
-  </div>
-
-  <div class="card">
-    <h2>Bill Statements &amp; Meter Readings (Showing {len(bills)})</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Biller / Account</th>
-          <th>Start Date</th>
-          <th>End Date</th>
-          <th>Due Date</th>
-          <th class="num">Amount Due ($)</th>
-          <th>Meter Readings</th>
-          <th>Status / Action</th>
-        </tr>
-      </thead>
-      <tbody>{bill_rows}</tbody>
-    </table>
-  </div>
 </body>
 </html>"""
