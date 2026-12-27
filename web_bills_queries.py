@@ -6,15 +6,23 @@ from decimal import ROUND_DOWN, Decimal
 
 
 def list_biller_names(conn: sqlite3.Connection) -> list[str]:
-    """Return sorted list of distinct biller names in the database.
+    """Return sorted list of distinct biller names that have at least one bill.
 
     Args:
         conn: Active SQLite database connection.
 
     Returns:
-        Alphabetically sorted list of biller names.
+        Alphabetically sorted list of utility/mortgage biller names.
     """
-    rows = conn.execute("SELECT DISTINCT name FROM billers ORDER BY name").fetchall()
+    rows = conn.execute(
+        """
+        SELECT DISTINCT bl.name
+        FROM billers bl
+        JOIN accounts a ON a.biller_id = bl.id
+        JOIN bills b ON b.account_id = a.id
+        ORDER BY bl.name
+        """
+    ).fetchall()
     return [row["name"] for row in rows]
 
 
@@ -22,8 +30,10 @@ def query_bills_with_readings(
     conn: sqlite3.Connection,
     biller: str = "",
     year: str = "",
+    month: str = "",
     limit: int = 100,
 ) -> list[sqlite3.Row]:
+
     """Query bills with account info, linked bank transaction status, and meter readings.
 
     Args:
@@ -59,6 +69,9 @@ def query_bills_with_readings(
     if year:
         sql += " AND strftime('%Y', b.end_date) = ?"
         params.append(year)
+    if month:
+        sql += " AND strftime('%Y-%m', b.end_date) = ?"
+        params.append(month)
 
     sql += " ORDER BY b.end_date DESC, b.id DESC LIMIT ?"
     params.append(limit)
@@ -92,7 +105,7 @@ def query_readings_by_bill_ids(
         FROM meter_readings mr
         JOIN meters m ON mr.meter_id = m.id
         WHERE mr.bill_id IN ({placeholders})
-        ORDER BY m.number, mr.id
+        ORDER BY COALESCE(m.label, m.number), mr.id
         """,
         bill_ids,
     ).fetchall()
@@ -197,3 +210,56 @@ def update_meter_label(
     cleaned = label.strip() or None
     with conn:
         conn.execute("UPDATE meters SET label = ? WHERE id = ?", (cleaned, meter_id))
+
+
+def query_monthly_biller_series(
+    conn: sqlite3.Connection,
+    biller: str = "",
+    year: str = "",
+) -> tuple[list[str], dict[str, list[float | None]]]:
+    """Build aligned monthly labels and per-biller dollar series for Chart.js.
+
+    Args:
+        conn: Active SQLite database connection.
+        biller: Optional biller name filter.
+        year: Optional 4-digit year filter.
+
+    Returns:
+        Tuple of (sorted_year_months, {biller_name: [amount_or_none, ...]}).
+    """
+    sql = """
+        SELECT
+            strftime('%Y-%m', b.end_date) AS ym,
+            bl.name AS biller_name,
+            SUM(b.amount_due) / 100.0 AS total_amount
+        FROM bills b
+        JOIN accounts a ON b.account_id = a.id
+        JOIN billers bl ON a.biller_id = bl.id
+        WHERE 1 = 1
+    """
+    params: list[str] = []
+    if biller:
+        sql += " AND bl.name = ?"
+        params.append(biller)
+    if year:
+        sql += " AND strftime('%Y', b.end_date) = ?"
+        params.append(year)
+
+    sql += " GROUP BY ym, bl.name ORDER BY ym ASC, bl.name ASC"
+    rows = conn.execute(sql, params).fetchall()
+
+    months = sorted({row["ym"] for row in rows if row["ym"]})
+    month_idx = {m: i for i, m in enumerate(months)}
+    billers = sorted({row["biller_name"] for row in rows})
+
+    series: dict[str, list[float | None]] = {
+        name: [None] * len(months) for name in billers
+    }
+    for row in rows:
+        ym = row["ym"]
+        if ym in month_idx:
+            series[row["biller_name"]][month_idx[ym]] = round(
+                float(row["total_amount"]), 2
+            )
+
+    return months, series
