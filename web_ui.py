@@ -4,7 +4,7 @@ import argparse
 import sqlite3
 from contextlib import closing
 from datetime import date
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -118,6 +118,13 @@ def _query_transactions(
     return conn.execute(sql, params).fetchall()
 
 
+class ThreadedBillServer(ThreadingHTTPServer):
+    """Multi-threaded HTTP server that prevents single-connection stalls."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> None:
     """Start the local HTTP server for browsing and recategorizing transactions.
 
@@ -151,67 +158,71 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-         parsed = urlparse(self.path)
-         qs = parse_qs(parsed.query)
+            parsed = urlparse(self.path)
+            if parsed.path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+                return
+            qs = parse_qs(parsed.query)
 
-         if parsed.path == "/transactions":
-             search = qs.get("search", [""])[0]
-             category = qs.get("category", [""])[0]
-             account = qs.get("account", [""])[0]
-             year = qs.get("year", [""])[0]
-             month = qs.get("month", [""])[0]
+            if parsed.path == "/transactions":
+                search = qs.get("search", [""])[0]
+                category = qs.get("category", [""])[0]
+                account = qs.get("account", [""])[0]
+                year = qs.get("year", [""])[0]
+                month = qs.get("month", [""])[0]
 
-             with closing(get_connection(db_path)) as conn:
-                 rows = _query_transactions(
-                     conn, search, category, account, year, month
-                 )
-                 categories = _get_category_paths(conn)
-                 page = render_categorizer_page(
-                     rows, categories, search, category, account, year, month
-                 )
-             self._send_html(page)
-             return
+                with closing(get_connection(db_path)) as conn:
+                    rows = _query_transactions(
+                        conn, search, category, account, year, month
+                    )
+                    categories = _get_category_paths(conn)
+                    page = render_categorizer_page(
+                        rows, categories, search, category, account, year, month
+                    )
+                self._send_html(page)
+                return
 
-         raw_year = qs.get("year", [None])[0]
-         with closing(get_connection(db_path)) as conn:
-             available_years = get_available_transaction_years(conn)
-             current_year = str(date.today().year)
+            raw_year = qs.get("year", [None])[0]
+            with closing(get_connection(db_path)) as conn:
+                available_years = get_available_transaction_years(conn)
+                current_year = str(date.today().year)
 
-             if raw_year == "ALL":
-                 selected_year = ""
-             elif raw_year:
-                 selected_year = raw_year
-             elif current_year in available_years:
-                 selected_year = current_year
-             elif available_years:
-                 selected_year = available_years[0]
-             else:
-                 selected_year = ""
+                if raw_year == "ALL":
+                    selected_year = ""
+                elif raw_year:
+                    selected_year = raw_year
+                elif current_year in available_years:
+                    selected_year = current_year
+                elif available_years:
+                    selected_year = available_years[0]
+                else:
+                    selected_year = ""
 
-             year_arg = selected_year or None
-             cashflow = get_monthly_cash_flow(conn, year_filter=year_arg)
-             primary_cats = get_spending_by_category(
-                 conn, year_filter=year_arg, group_by_primary=True
-             )
-             sub_cats = get_spending_by_category(
-                 conn, year_filter=year_arg, group_by_primary=False
-             )
-             annual_bills = get_annual_spending_by_biller(conn)
-             annual_usage = get_annual_usage_by_meter(conn)
-             if selected_year:
-                 annual_bills = [r for r in annual_bills if r.year == selected_year]
-                 annual_usage = [r for r in annual_usage if r.year == selected_year]
+                year_arg = selected_year or None
+                cashflow = get_monthly_cash_flow(conn, year_filter=year_arg)
+                primary_cats = get_spending_by_category(
+                    conn, year_filter=year_arg, group_by_primary=True
+                )
+                sub_cats = get_spending_by_category(
+                    conn, year_filter=year_arg, group_by_primary=False
+                )
+                annual_bills = get_annual_spending_by_biller(conn)
+                annual_usage = get_annual_usage_by_meter(conn)
+                if selected_year:
+                    annual_bills = [r for r in annual_bills if r.year == selected_year]
+                annual_usage = [r for r in annual_usage if r.year == selected_year]
 
-             page = render_dashboard_page(
-                 cashflow,
-                 primary_cats,
-                 sub_cats,
-                 annual_bills,
-                 annual_usage,
-                 available_years,
-                 selected_year,
-             )
-         self._send_html(page)
+                page = render_dashboard_page(
+                    cashflow,
+                    primary_cats,
+                    sub_cats,
+                    annual_bills,
+                    annual_usage,
+                    available_years,
+                    selected_year,
+                )
+            self._send_html(page)
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
@@ -252,7 +263,7 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
         def log_message(self, format: str, *args: object) -> None:
             """Silence noisy per-request console logs."""
 
-    server = HTTPServer((host, port), Handler)
+    server = ThreadedBillServer((host, port), Handler)
     print(f"Web UI running at http://{host}:{port}  (Press Ctrl+C to stop)")
     try:
         server.serve_forever()
