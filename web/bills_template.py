@@ -3,7 +3,7 @@
 import html
 import sqlite3
 
-from web_charts import build_bills_line_chart_js
+from web.charts import build_bills_line_chart_js
 
 
 def _build_meters_table_rows(

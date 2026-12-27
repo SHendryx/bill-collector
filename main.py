@@ -18,7 +18,7 @@ from importer import process_directories
 from label_meter import list_all_meters, set_meter_label
 from parsers import extract_pdf_text
 from tx_importer import process_csv_paths
-from web_ui import serve_web_ui
+from web import serve_web_ui
 
 
 def _menu_inspect_category(db_path: Path) -> None:

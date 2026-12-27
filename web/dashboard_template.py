@@ -10,7 +10,7 @@ from db.analytics import (
     CategorySpendSummary,
     MonthlyCashFlow,
 )
-from web_charts import build_dashboard_charts_js
+from web.charts import build_dashboard_charts_js
 
 
 def _build_cashflow_table_parts(

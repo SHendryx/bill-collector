@@ -17,7 +17,7 @@ from db.analytics import (
     get_monthly_cash_flow,
     get_spending_by_category,
 )
-from web_bills_queries import (
+from web.bills_queries import (
     list_biller_names,
     list_meters_summary,
     query_bills_with_readings,
@@ -27,9 +27,9 @@ from web_bills_queries import (
     update_meter_label,
     update_meter_reading_value,
 )
-from web_bills_template import render_bills_page
-from web_dashboard_template import render_dashboard_page
-from web_templates import render_categorizer_page
+from web.bills_template import render_bills_page
+from web.dashboard_template import render_dashboard_page
+from web.tx_template import render_categorizer_page
 
 
 def _get_category_paths(conn: sqlite3.Connection) -> list[str]:

@@ -29,7 +29,7 @@ from models import (
     Transaction,
     UnitOfMeasure,
 )
-from web_bills_queries import (
+from web.bills_queries import (
     list_biller_names,
     list_meters_summary,
     query_bills_with_readings,
@@ -38,10 +38,10 @@ from web_bills_queries import (
     update_meter_label,
     update_meter_reading_value,
 )
-from web_bills_template import render_bills_page
-from web_dashboard_template import render_dashboard_page
-from web_templates import render_categorizer_page
-from web_ui import _get_category_paths, _query_transactions
+from web.bills_template import render_bills_page
+from web.dashboard_template import render_dashboard_page
+from web.server import _get_category_paths, _query_transactions
+from web.tx_template import render_categorizer_page
 
 
 def _seed_web_data(conn: sqlite3.Connection) -> list[int]:
