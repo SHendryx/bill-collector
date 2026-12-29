@@ -13,9 +13,10 @@ from categorizer import (
     recategorize_by_keyword,
 )
 from dashboard import render_cashflow_dashboard, render_dashboard
-from db import DEFAULT_DB_PATH, get_connection, init_db
+from db import get_connection, init_db
+from db.categories import delete_category
 from importer import process_directories
-from label_meter import list_all_meters, set_meter_label
+from label_meter import list_all_meters, merge_meters, set_meter_label
 from parsers import extract_pdf_text
 from tx_importer import process_csv_paths
 from web import serve_web_ui
@@ -336,110 +337,298 @@ def run_interactive_menu(db_path: Path) -> None:
         input("\nPress Enter to return to the Main Menu...")
 
 
+def _cmd_import(args: argparse.Namespace) -> None:
+    """Execute the 'import' subcommand for PDF bills and/or CSV transactions.
+
+    Args:
+        args: Parsed CLI namespace containing targets, csv paths, and report flags.
+    """
+    if args.targets:
+        pdf_report = process_directories(
+            args.targets, db_path=args.db, recursive=args.recursive
+        )
+        print(
+            f"\nPDF Import Summary: {pdf_report.imported} imported, "
+            f"{pdf_report.skipped_duplicate} duplicates skipped, "
+            f"{pdf_report.failed} failed."
+        )
+        if args.report or args.report_file:
+            summary_text = pdf_report.format_summary()
+            if args.report:
+                print("\n" + summary_text)
+            if args.report_file:
+                args.report_file.write_text(summary_text, encoding="utf-8")
+                print(f"Report written to {args.report_file}")
+
+    if args.csv:
+        tx_report = process_csv_paths(args.csv, db_path=args.db)
+        print(
+            f"\nCSV Import Summary: {tx_report.imported} imported, "
+            f"{tx_report.skipped_duplicate} duplicates skipped, "
+            f"{tx_report.linked_bills} linked to bills."
+        )
+
+    if not args.targets and not args.csv:
+        print("[WARN] No PDF paths or --csv paths provided to 'import'.")
+
+
+def _cmd_web(args: argparse.Namespace) -> None:
+    """Execute the 'web' subcommand to launch the local browser UI.
+
+    Args:
+        args: Parsed CLI namespace containing db, host, and port.
+    """
+    serve_web_ui(args.db, host=args.host, port=args.port)
+
+
+def _cmd_dashboard(args: argparse.Namespace) -> None:
+    """Execute the 'dashboard' subcommand for utility or cash-flow terminal views.
+
+    Args:
+        args: Parsed CLI namespace containing db, biller, cashflow, and year.
+    """
+    if args.cashflow:
+        render_cashflow_dashboard(args.db, year_filter=args.year)
+    else:
+        render_dashboard(args.db, biller_filter=args.biller)
+
+
+
+def _cmd_categorize(args: argparse.Namespace) -> None:
+    """Execute the 'categorize' subcommand to list, inspect, or update categories.
+
+    Args:
+        args: Parsed CLI namespace containing category action arguments.
+    """
+    with closing(get_connection(args.db)) as conn:
+        if args.delete_category:
+            deleted = delete_category(conn, args.delete_category)
+            if deleted:
+                print(f"Deleted unused category: {args.delete_category}")
+            else:
+                print(
+                    f"[WARN] Could not delete '{args.delete_category}' "
+                    f"(not found or still in use)."
+                )
+        elif args.keyword and args.category:
+            count = recategorize_by_keyword(
+                conn,
+                keyword=args.keyword,
+                category_path=args.category,
+                save_rule=not args.no_save_rule,
+            )
+            print(f"Updated {count} transaction(s) to '{args.category}'.")
+        elif args.inspect:
+            inspect_category_transactions(conn, args.inspect)
+        else:
+            list_all_categories(conn)
+
+
+def _cmd_meters(args: argparse.Namespace) -> None:
+    """Execute the 'meters' subcommand to list, label, or merge utility meters.
+
+    Args:
+        args: Parsed CLI namespace containing meter action arguments.
+    """
+    with closing(get_connection(args.db)) as conn:
+        if args.merge_from and args.merge_into:
+            moved = merge_meters(conn, args.merge_from, args.merge_into)
+            print(
+                f"Merged meter '{args.merge_from}' -> '{args.merge_into}' "
+                f"({moved} reading(s) reassigned)."
+            )
+        elif args.meter and args.label is not None:
+            updated = set_meter_label(conn, args.meter, args.label)
+            if updated:
+                print(f"Labeled meter '{args.meter}' as '{args.label}'.")
+            else:
+                print(f"[WARN] Meter '{args.meter}' not found.")
+        else:
+            list_all_meters(conn)
+
+
+def _cmd_dump_text(args: argparse.Namespace) -> None:
+    """Execute the 'dump-text' subcommand to print raw/OCR PDF text.
+
+    Args:
+        args: Parsed CLI namespace containing pdf_path.
+    """
+    if not args.pdf_path.is_file():
+        print(f"[ERR] File not found: {args.pdf_path}")
+        sys.exit(1)
+    print(extract_pdf_text(args.pdf_path))
+
+
 def main() -> None:
-    """Launch the interactive menu by default, or run batch PDF/CSV imports from CLI."""
+    """Parse CLI subcommands or launch the interactive menu if none is provided."""
     parser = argparse.ArgumentParser(
-        description="Bill Collector: Interactive utility bill & bank transaction manager."
-    )
-    parser.add_argument(
-        "targets",
-        nargs="*",
-        type=Path,
-        help="Optional PDF directories or .csv files to import directly from CLI.",
-    )
-    parser.add_argument(
-        "--csv",
-        nargs="+",
-        type=Path,
-        default=None,
-        help="One or more bank/credit card .csv files or directories to import.",
-    )
-    parser.add_argument(
-        "-r",
-        "--recursive",
-        action="store_true",
-        help="Recursively scan subdirectories when running PDF batch import.",
+        prog="bill-collector",
+        description="Personal finance, utility bill, and cash-flow tracker.",
     )
     parser.add_argument(
         "--db",
         type=Path,
-        default=DEFAULT_DB_PATH,
-        help=f"Path to SQLite database file (default: {DEFAULT_DB_PATH}).",
+        default=Path("billing.db"),
+        help="Path to SQLite database file (default: billing.db).",
     )
-    parser.add_argument(
+    subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
+
+    # 1. import subcommand
+    import_parser = subparsers.add_parser(
+        "import", help="Import PDF bills and/or bank/credit card CSV files."
+    )
+    import_parser.add_argument(
+        "targets",
+        nargs="*",
+        type=Path,
+        help="PDF files or directories to scan and import.",
+    )
+    import_parser.add_argument(
+        "-r",
+        "--recursive",
+        action="store_true",
+        help="Recursively scan subdirectories for PDFs.",
+    )
+    import_parser.add_argument(
         "--report",
         action="store_true",
-        help="Print a detailed import report when running PDF batch import.",
+        help="Print detailed import summary report to stdout.",
     )
-    parser.add_argument(
+    import_parser.add_argument(
         "--report-file",
         type=Path,
         default=None,
-        help="Optional file path to save the detailed PDF import report.",
+        help="Write detailed import summary report to a file.",
     )
-    parser.add_argument(
-        "--web",
-        action="store_true",
-        help="Launch the local Web UI immediately without opening the interactive menu.",
+    import_parser.add_argument(
+        "--csv",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="Bank or credit card CSV files/directories to import.",
     )
-    parser.add_argument(
+    import_parser.set_defaults(func=_cmd_import)
+
+    # 2. web subcommand
+    web_parser = subparsers.add_parser("web", help="Launch the local browser Web UI.")
+    web_parser.add_argument(
         "--host",
         type=str,
         default="127.0.0.1",
-        help="Host interface for --web mode (default: 127.0.0.1).",
+        help="Host interface to bind (default: 127.0.0.1).",
     )
-    parser.add_argument(
+    web_parser.add_argument(
         "--port",
         type=int,
         default=8000,
-        help="TCP port for --web mode (default: 8000).",
+        help="TCP port to listen on (default: 8000).",
     )
-    parser.add_argument(
-        "--dump-text",
-        type=Path,
+    web_parser.set_defaults(func=_cmd_web)
+
+    # 3. dashboard subcommand
+    dash_parser = subparsers.add_parser(
+        "dashboard", help="Display utility or cash-flow terminal dashboards."
+    )
+    dash_parser.add_argument(
+        "--biller",
+        type=str,
         default=None,
-        help="Extract and print raw text (with OCR fallback) from a single PDF file.",
+        help="Filter utility dashboard by biller name (e.g., SMUD).",
     )
+    dash_parser.add_argument(
+        "--cashflow",
+        action="store_true",
+        help="Show monthly cash flow & category spending instead of utility bills.",
+    )
+    dash_parser.add_argument(
+        "--year",
+        type=str,
+        default=None,
+        help="Filter cash-flow dashboard by 4-digit year (e.g., 2025).",
+    )
+    dash_parser.set_defaults(func=_cmd_dashboard)
+
+    # 4. categorize subcommand
+    cat_parser = subparsers.add_parser(
+        "categorize", help="List, inspect, or recategorize transactions & rules."
+    )
+    cat_parser.add_argument(
+        "--inspect",
+        type=str,
+        default=None,
+        help="Inspect transactions inside a category or primary category.",
+    )
+    cat_parser.add_argument(
+        "--keyword",
+        type=str,
+        default=None,
+        help="Case-insensitive substring to match transaction descriptions.",
+    )
+    cat_parser.add_argument(
+        "--category",
+        type=str,
+        default=None,
+        help="Target Primary or Primary/Subcategory path.",
+    )
+    cat_parser.add_argument(
+        "--no-save-rule",
+        action="store_true",
+        help="Update matching rows without saving a persistent keyword rule.",
+    )
+    cat_parser.add_argument(
+        "--delete-category",
+        type=str,
+        default=None,
+        help="Delete an unused category by exact name.",
+    )
+    cat_parser.set_defaults(func=_cmd_categorize)
+
+    # 5. meters subcommand
+    meters_parser = subparsers.add_parser(
+        "meters", help="List, label, or merge utility meters."
+    )
+    meters_parser.add_argument(
+        "--meter",
+        type=str,
+        default=None,
+        help="Meter number to label.",
+    )
+    meters_parser.add_argument(
+        "--label",
+        type=str,
+        default=None,
+        help="Friendly display label for --meter.",
+    )
+    meters_parser.add_argument(
+        "--merge-from",
+        type=str,
+        default=None,
+        help="Source meter number to merge from.",
+    )
+    meters_parser.add_argument(
+        "--merge-into",
+        type=str,
+        default=None,
+        help="Target meter number to merge into.",
+    )
+    meters_parser.set_defaults(func=_cmd_meters)
+
+    # 6. dump-text subcommand
+    dump_parser = subparsers.add_parser(
+        "dump-text", help="Print raw extracted text (with OCR fallback) from a PDF."
+    )
+    dump_parser.add_argument(
+        "pdf_path",
+        type=Path,
+        help="Path to the PDF file to inspect.",
+    )
+    dump_parser.set_defaults(func=_cmd_dump_text)
 
     args = parser.parse_args()
-
-    if args.dump_text:
-        if not args.dump_text.is_file():
-            print(f"[ERR] File not found: {args.dump_text}")
-            sys.exit(1)
-        print(extract_pdf_text(args.dump_text))
-        return
-    
-    if args.web:
-        serve_web_ui(args.db, host=args.host, port=args.port)
-        return
-
-    if args.csv or args.targets:
-        csv_targets: list[Path] = list(args.csv or [])
-        pdf_dirs: list[Path] = []
-
-        for target in args.targets:
-            if target.suffix.lower() == ".csv":
-                csv_targets.append(target)
-            else:
-                pdf_dirs.append(target)
-
-        if pdf_dirs:
-            process_directories(
-                pdf_dirs,
-                args.db,
-                recursive=args.recursive,
-                show_report=args.report,
-                report_file=args.report_file,
-            )
-        if csv_targets:
-            process_csv_paths(csv_targets, args.db)
+    if args.command is None:
+        run_interactive_menu(args.db)
     else:
-        try:
-            run_interactive_menu(args.db)
-        except (KeyboardInterrupt, EOFError):
-            print("\nExiting Bill Collector.")
-            sys.exit(0)
+        args.func(args)
 
 
 if __name__ == "__main__":

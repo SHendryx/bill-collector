@@ -23,6 +23,7 @@ A modular personal finance, utility bill, and cash-flow tracker built in Python 
 
 ### Core Capabilities
 
+- [x] **Unified CLI & Interactive Menu (`main.py`):** Launch the interactive menu with `python main.py` or run direct subcommands (`import`, `web`, `dashboard`, `categorize`, `meters`, `dump-text`).
 - [x] **SHA-256 Deduplication:** Prevents duplicate imports across overlapping statements while preserving legitimate identical same-day purchases.
 - [x] **Automatic Bill Linking:** Matches outgoing ACH bank payments to imported utility and mortgage bills (`bill_id`).
 - [x] **Two-Level Category Hierarchy (`db/categories.py`):** Supports `Primary` and `Primary/Subcategory` paths (preserving slashes inside sub-categories such as `Home/Mortgage/Rent`).
@@ -38,12 +39,12 @@ A modular personal finance, utility bill, and cash-flow tracker built in Python 
 
 ~~~text
 bill_collector/
-├── main.py                     # Interactive CLI menu and batch import entry point
+├── main.py                     # Unified CLI entry point (interactive menu & subcommands)
 ├── importer.py                 # PDF bill ingestion pipeline with OCR fallback
 ├── tx_importer.py              # CSV transaction ingestion pipeline & bill auto-linker
-├── categorizer.py              # CLI & helper functions for recategorizing & keyword rules
+├── categorizer.py              # Library & helpers for recategorizing & keyword rules
 ├── dashboard.py                # Terminal tables for utility usage & cash-flow analytics
-├── label_meter.py              # CLI utility for labeling and merging OCR-typo meters
+├── label_meter.py              # Library & helpers for labeling and merging OCR-typo meters
 ├── web/
 │   ├── __init__.py             # Package entry point exporting serve_web_ui
 │   ├── server.py               # Multi-threaded HTTP server & request router
@@ -63,7 +64,9 @@ bill_collector/
 ~~~
 ---
 
-## Quick Start & Common Commands
+## Quick Start & Subcommand Reference
+
+Run `python main.py --help` (or `python main.py <subcommand> --help`) at any time for full flag details.
 
 ### 1. Interactive Menu (Default)
 
@@ -71,62 +74,62 @@ bill_collector/
 python main.py
 ~~~
 
-### 2. Batch Import PDFs & CSVs from CLI
+### 2. Batch Import PDFs & CSVs (`import`)
 
 > [!TIP]
 > Import PDF bills **before** bank/card CSVs so outgoing ACH payments automatically link to existing bills in `billing.db`.
 
 ~~~bash
-python main.py ./bills/smud ./bills/pge ./bills/chwd ./bills/guild ./bills/xfinity -r --report --csv ./bills/golden1 ./bills/citi_costco
+python main.py import ./bills/smud ./bills/pge ./bills/chwd ./bills/guild ./bills/xfinity -r --report --csv ./bills/golden1 ./bills/citi_costco
 ~~~
 
-### 3. Launch the Local Web UI
+### 3. Launch the Local Web UI (`web`)
 
 Start the server on your host/VM:
 
 ~~~bash
-python main.py --web
+python main.py web
 ~~~
 
 If running on a remote VM, forward a local port over SSH from your desktop/laptop:
 
 ~~~bash
-ssh -L 8080:127.0.0.1:8000 user@your-dev-vm-ip
+ssh -L 8080:127.0.0.1:8000 user@your-debian-vm-ip
 ~~~
 
 Then open **`http://127.0.0.1:8080`** in your browser.
 
-### 4. Terminal Dashboards
+### 4. Terminal Dashboards (`dashboard`)
 
 ~~~bash
-python dashboard.py                         # Utility bills, YoY spending & meter unit costs
-python dashboard.py --biller SMUD           # Filter utility dashboard by biller
-python dashboard.py --cashflow --year 2025  # Monthly cash flow & category spending
+python main.py dashboard                         # Utility bills, YoY spending & meter unit costs
+python main.py dashboard --biller SMUD           # Filter utility dashboard by biller
+python main.py dashboard --cashflow --year 2025  # Monthly cash flow & category spending
 ~~~
 
-### 5. Recategorize Transactions & Manage Categories (CLI)
+### 5. Recategorize Transactions & Manage Categories (`categorize`)
 
 ~~~bash
-python categorizer.py                                                     # List category tree
-python categorizer.py --inspect "Utilities/Phone"                         # View transactions in category
-python categorizer.py --keyword "GOOGLE *FI" --category "Utilities/Phone" # Bulk update + save rule
-python categorizer.py --delete-category "Category/Unused"                 # Delete empty category
+python main.py categorize                                                     # List category tree
+python main.py categorize --inspect "Utilities/Phone"                         # View transactions in category
+python main.py categorize --keyword "GOOGLE *FI" --category "Utilities/Phone" # Bulk update + save rule
+python main.py categorize --delete-category "Category/Unused"                 # Delete empty category
 ~~~
 
-### 6. Manage Utility Meters
+### 6. Manage Utility Meters (`meters`)
 
 ~~~bash
-python label_meter.py                                           # List all meters
-python label_meter.py --meter 1234567 --label "Solar Export"    # Label a meter
-python label_meter.py --merge-from BAD_NUM --merge-into GOOD_NUM # Merge OCR-typo meter
+python main.py meters                                               # List all meters
+python main.py meters --meter 1234567 --label "Solar Export"        # Label a meter
+python main.py meters --merge-from BAD_NUM --merge-into GOOD_NUM    # Merge OCR-typo meter
 ~~~
 
-### 7. Inspect Raw PDF Text (Parser Debugging)
+### 7. Inspect Raw PDF Text (`dump-text`)
 
 Extract and print the exact text (with automatic Tesseract OCR fallback) that the parsers see for any PDF bill:
 
 ~~~bash
-python main.py --dump-text "bills/path/to/bill.pdf"
+python main.py dump-text "bills/path/to/bill.pdf"
 ~~~
 
 ---
