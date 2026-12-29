@@ -25,7 +25,7 @@ def _seed_transactions(conn: sqlite3.Connection) -> list[Transaction]:
     """Populate an in-memory database with sample categorized transactions."""
     bank = create_biller(conn, Biller(name="Golden 1 Credit Union"))
     assert bank.id is not None
-    acct = create_account(conn, Account(number="*******971624", biller_id=bank.id))
+    acct = create_account(conn, Account(number="*******999999", biller_id=bank.id))
     assert acct.id is not None
 
     software_cat = get_or_create_category(conn, "Shopping/Software")
@@ -175,7 +175,7 @@ def test_saved_rule_overrides_csv_category_on_future_import(
 
     csv_content = """\
 "Transaction List","Jan 01, 2026 to Jan 31, 2026"
-"FREE CHECKING","*******971624"
+"FREE CHECKING","*******999999"
 "Date","Account","Account Type","Description","Check #","Category","Credit","Debit"
 "01/27/2026","FREE CHECKING","Checking","Withdrawal at GOOGLE *FI BTP35","","Shopping/Software","","-54.17"
 """

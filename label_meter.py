@@ -1,12 +1,8 @@
 """CLI utility to list meters in SQLite and assign or update human-readable labels."""
 
-import argparse
 import sqlite3
-from contextlib import closing
 from dataclasses import replace
-from pathlib import Path
 
-from db import DEFAULT_DB_PATH, get_connection
 from db.meters import delete_meter, list_meters, update_meter
 
 
@@ -150,62 +146,3 @@ def merge_meters(
         f"({moved_count} reading(s) reassigned and duplicate meter deleted)."
     )
     return True
-
-
-def main() -> None:
-    """Parse CLI arguments to list meters or set a label on a specific meter."""
-    parser = argparse.ArgumentParser(
-        description="List utility meters or assign a human-readable label to a meter."
-    )
-    parser.add_argument(
-        "--db",
-        type=Path,
-        default=DEFAULT_DB_PATH,
-        help=f"Path to SQLite database file (default: {DEFAULT_DB_PATH}).",
-    )
-    parser.add_argument(
-        "--list",
-        action="store_true",
-        help="List all meters currently in the database.",
-    )
-    parser.add_argument(
-        "--number",
-        type=str,
-        default=None,
-        help="Meter number to label (e.g., 4444444).",
-    )
-    parser.add_argument(
-        "--label",
-        type=str,
-        default=None,
-        help="Human-readable label to assign (e.g., 'Grid Consumption').",
-    )
-    parser.add_argument(
-        "--merge-from",
-        type=str,
-        default=None,
-        help="Duplicate/mistyped meter number to merge and delete.",
-    )
-    parser.add_argument(
-        "--merge-into",
-        type=str,
-        default=None,
-        help="Correct meter number that will inherit the readings.",
-    )
-    args = parser.parse_args()
-
-    with closing(get_connection(args.db)) as conn:
-        if args.merge_from and args.merge_into:
-            merge_meters(conn, args.merge_from, args.merge_into)
-        elif args.merge_from or args.merge_into:
-            parser.error("Both --merge-from and --merge-into must be provided together.")
-        elif args.number and args.label:
-            set_meter_label(conn, args.number, args.label)
-        elif args.number or args.label:
-            parser.error("Both --number and --label must be provided together.")
-        else:
-            list_all_meters(conn)
-
-
-if __name__ == "__main__":
-    main()

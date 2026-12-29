@@ -234,23 +234,27 @@ def save_parsed_bill(conn: sqlite3.Connection, parsed: ParsedBill) -> Bill:
 
 
 def collect_pdf_files(directories: list[Path], recursive: bool = False) -> list[Path]:
-    """Gather sorted PDF file paths from one or more directories.
+    """Gather sorted PDF file paths from one or more files or directories.
 
     Args:
-        directories: List of directory paths to scan for .pdf files.
+        directories: List of PDF file or directory paths to scan for .pdf files.
         recursive: When True, searches subdirectories using rglob.
 
     Returns:
         Sorted list of discovered PDF Path objects.
     """
     pdf_files: list[Path] = []
-    for directory in directories:
-        if not directory.is_dir():
-            print(f"[WARN] Skipping invalid directory: {directory}")
+    for target in directories:
+        if target.is_file() and target.suffix.lower() == ".pdf":
+            pdf_files.append(target)
             continue
-        matcher = directory.rglob("*.pdf") if recursive else directory.glob("*.pdf")
+        if not target.is_dir():
+            print(f"[WARN] Skipping invalid path: {target}")
+            continue
+        matcher = target.rglob("*.pdf") if recursive else target.glob("*.pdf")
         pdf_files.extend(sorted(matcher))
     return pdf_files
+
 
 def process_directories(
     directories: list[Path],
