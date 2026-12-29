@@ -18,7 +18,7 @@ from db.categories import delete_category
 from importer import process_directories
 from label_meter import list_all_meters, merge_meters, set_meter_label
 from parsers import extract_pdf_text
-from tx_importer import process_csv_paths
+from tx_importer import process_csv_paths, relink_unmatched_transactions
 from web import serve_web_ui
 
 
@@ -343,33 +343,33 @@ def _cmd_import(args: argparse.Namespace) -> None:
     Args:
         args: Parsed CLI namespace containing targets, csv paths, and report flags.
     """
-    if args.targets:
-        pdf_report = process_directories(
-            args.targets, db_path=args.db, recursive=args.recursive
-        )
-        print(
-            f"\nPDF Import Summary: {pdf_report.imported} imported, "
-            f"{pdf_report.skipped_duplicate} duplicates skipped, "
-            f"{pdf_report.failed} failed."
-        )
-        if args.report or args.report_file:
-            summary_text = pdf_report.format_summary()
-            if args.report:
-                print("\n" + summary_text)
-            if args.report_file:
-                args.report_file.write_text(summary_text, encoding="utf-8")
-                print(f"Report written to {args.report_file}")
+    pdf_targets = [p for p in args.targets if p.suffix.lower() != ".csv"]
+    csv_targets = list(args.csv or []) + [
+        p for p in args.targets if p.suffix.lower() == ".csv"
+    ]
 
-    if args.csv:
-        tx_report = process_csv_paths(args.csv, db_path=args.db)
-        print(
-            f"\nCSV Import Summary: {tx_report.imported} imported, "
-            f"{tx_report.skipped_duplicate} duplicates skipped, "
-            f"{tx_report.linked_bills} linked to bills."
+    if pdf_targets:
+        process_directories(
+            pdf_targets,
+            db_path=args.db,
+            recursive=args.recursive,
+            show_report=args.report,
+            report_file=args.report_file,
         )
 
-    if not args.targets and not args.csv:
-        print("[WARN] No PDF paths or --csv paths provided to 'import'.")
+    if csv_targets:
+        process_csv_paths(csv_targets, db_path=args.db)
+
+    if args.relink:
+        linked_count = relink_unmatched_transactions(args.db)
+        print(
+            f"\nRe-link Summary: Linked {linked_count} previously unlinked transaction(s)."
+        )
+
+    if not pdf_targets and not csv_targets and not args.relink:
+        print(
+            "[WARN] No PDF paths, --csv paths, or --relink flag provided to 'import'."
+        )
 
 
 def _cmd_web(args: argparse.Namespace) -> None:
@@ -414,7 +414,7 @@ def _cmd_categorize(args: argparse.Namespace) -> None:
             count = recategorize_by_keyword(
                 conn,
                 keyword=args.keyword,
-                category_path=args.category,
+                new_category_name=args.category,
                 save_rule=not args.no_save_rule,
             )
             print(f"Updated {count} transaction(s) to '{args.category}'.")
@@ -506,6 +506,11 @@ def main() -> None:
         type=Path,
         default=None,
         help="Bank or credit card CSV files/directories to import.",
+    )
+    import_parser.add_argument(
+        "--relink",
+        action="store_true",
+        help="Scan existing unlinked transactions and match them to imported bills.",
     )
     import_parser.set_defaults(func=_cmd_import)
 

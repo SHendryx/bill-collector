@@ -177,18 +177,18 @@ def test_bills_page_queries_and_updates(db_conn: sqlite3.Connection) -> None:
     """Verify /bills queries exclude banks without bills and persist inline edits."""
     bank = create_biller(db_conn, Biller(name="Golden 1 Credit Union"))
     assert bank.id is not None
-    create_account(db_conn, Account(number="*******971624", biller_id=bank.id))
+    create_account(db_conn, Account(number="*******999999", biller_id=bank.id))
 
     smud = create_biller(db_conn, Biller(name="SMUD"))
     assert smud.id is not None
-    smud_acct = create_account(db_conn, Account(number="7022899", biller_id=smud.id))
+    smud_acct = create_account(db_conn, Account(number="7777777", biller_id=smud.id))
     assert smud_acct.id is not None
 
     meter_grid = create_meter(
         db_conn,
         Meter(
             account_id=smud_acct.id,
-            number="99001122",
+            number="99999999",
             unit_of_measure=UnitOfMeasure.KWH,
             label="Grid Consumption",
         ),
@@ -197,7 +197,7 @@ def test_bills_page_queries_and_updates(db_conn: sqlite3.Connection) -> None:
         db_conn,
         Meter(
             account_id=smud_acct.id,
-            number="11002233",
+            number="11111111",
             unit_of_measure=UnitOfMeasure.KWH,
             label="Solar Generation",
         ),
@@ -219,11 +219,11 @@ def test_bills_page_queries_and_updates(db_conn: sqlite3.Connection) -> None:
     with db_conn:
         r_solar_id = db_conn.execute(
             "INSERT INTO meter_readings (bill_id, meter_id, usage) VALUES (?, ?, ?)",
-            (bill.id, meter_solar.id, 72200),
+            (bill.id, meter_solar.id, 77777),
         ).lastrowid
         r_grid_id = db_conn.execute(
             "INSERT INTO meter_readings (bill_id, meter_id, usage) VALUES (?, ?, ?)",
-            (bill.id, meter_grid.id, 107000),
+            (bill.id, meter_grid.id, 111111),
         ).lastrowid
     assert r_solar_id is not None and r_grid_id is not None
 
@@ -261,7 +261,7 @@ def test_render_bills_page_drilldown_visibility(db_conn: sqlite3.Connection) -> 
     """Verify /bills hides edit table until a drill-down filter is active."""
     smud = create_biller(db_conn, Biller(name="SMUD"))
     assert smud.id is not None
-    acct = create_account(db_conn, Account(number="7022899", biller_id=smud.id))
+    acct = create_account(db_conn, Account(number="7777777", biller_id=smud.id))
     assert acct.id is not None
     bill = create_bill(
         db_conn,

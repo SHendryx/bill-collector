@@ -1,11 +1,10 @@
 """CLI terminal dashboard for viewing formatted utility spending and usage tables."""
 
-import argparse
 from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 
-from db import DEFAULT_DB_PATH, get_connection
+from db import get_connection
 from db.analytics import (
     get_annual_spending_by_biller,
     get_annual_usage_by_meter,
@@ -275,65 +274,3 @@ def render_cashflow_dashboard(
         right_align={3},
     )
     print()
-
-
-def main() -> None:
-    """Parse CLI arguments and display the utility billing or cash-flow dashboard."""
-    parser = argparse.ArgumentParser(
-        description="Display formatted utility spending, usage, and cash-flow analytics."
-    )
-    parser.add_argument(
-        "--db",
-        type=Path,
-        default=DEFAULT_DB_PATH,
-        help=f"Path to SQLite database file (default: {DEFAULT_DB_PATH}).",
-    )
-    parser.add_argument(
-        "--cashflow",
-        action="store_true",
-        help="Display bank cash-flow, category spending, and recent transactions.",
-    )
-    parser.add_argument(
-        "--year",
-        type=str,
-        default=None,
-        help="Filter results to a specific 4-digit year (e.g., 2025, 2026).",
-    )
-    parser.add_argument(
-        "--biller",
-        type=str,
-        default=None,
-        help="Filter utility dashboard to a single biller (e.g., SMUD, PG&E).",
-    )
-    parser.add_argument(
-        "--category",
-        type=str,
-        default=None,
-        help="Filter cash-flow transactions by category substring (e.g., Food, Utilities).",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=12,
-        help="Number of recent rows to display (default: 12).",
-    )
-    args = parser.parse_args()
-
-    if args.cashflow:
-        render_cashflow_dashboard(
-            args.db,
-            year_filter=args.year,
-            category_filter=args.category,
-            recent_limit=args.limit,
-        )
-    else:
-        render_dashboard(
-            args.db,
-            year_filter=args.year,
-            biller_filter=args.biller,
-            recent_limit=args.limit,
-        )
-
-
-if __name__ == "__main__":
-    main()

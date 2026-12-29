@@ -82,6 +82,13 @@ python main.py
 ~~~bash
 python main.py import ./bills/smud ./bills/pge ./bills/chwd ./bills/guild ./bills/xfinity -r --report --csv ./bills/golden1 ./bills/citi_costco
 ~~~
+#### Re-Linking Existing Unlinked Transactions
+
+If you import PDF bills **after** importing bank/card CSVs, scan existing unlinked transactions (`bill_id IS NULL`) and link them to matching bills:
+
+~~~bash
+python main.py import --relink
+~~~
 
 ### 3. Launch the Local Web UI (`web`)
 

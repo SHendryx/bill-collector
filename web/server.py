@@ -1,6 +1,5 @@
 """Lightweight local web server for browsing, filtering, and recategorizing transactions."""
 
-import argparse
 import sqlite3
 from contextlib import closing
 from datetime import date
@@ -9,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from categorizer import recategorize_by_ids, recategorize_by_keyword
-from db import DEFAULT_DB_PATH, get_connection, init_db
+from db import get_connection, init_db
 from db.analytics import (
     get_annual_spending_by_biller,
     get_annual_usage_by_meter,
@@ -380,16 +379,3 @@ def serve_web_ui(db_path: Path, host: str = "127.0.0.1", port: int = 8000) -> No
         print("\nStopping Web UI.")
         server.server_close()
 
-
-def main() -> None:
-    """Parse CLI arguments and launch the local Web UI."""
-    parser = argparse.ArgumentParser(description="Launch Bill Collector local Web UI.")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
-    parser.add_argument("--host", type=str, default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
-    args = parser.parse_args()
-    serve_web_ui(args.db, host=args.host, port=args.port)
-
-
-if __name__ == "__main__":
-    main()

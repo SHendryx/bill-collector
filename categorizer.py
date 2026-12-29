@@ -1,12 +1,8 @@
 """CLI and interactive helpers for recategorizing transactions and saving keyword rules."""
 
-import argparse
 import sqlite3
-from contextlib import closing
-from pathlib import Path
 
-from db import DEFAULT_DB_PATH, get_connection, init_db
-from db.categories import delete_category, get_or_create_category
+from db.categories import get_or_create_category
 
 
 def list_all_categories(conn: sqlite3.Connection) -> None:
@@ -288,72 +284,3 @@ def resolve_category_override(
             return int(row["category_id"])
     return None
 
-def main() -> None:
-    """Parse CLI arguments to list categories or recategorize matching transactions."""
-    parser = argparse.ArgumentParser(
-        description="Recategorize transactions by keyword and manage category rules."
-    )
-    parser.add_argument(
-        "--db",
-        type=Path,
-        default=DEFAULT_DB_PATH,
-        help=f"Path to SQLite database file (default: {DEFAULT_DB_PATH}).",
-    )
-    parser.add_argument(
-        "--keyword",
-        type=str,
-        default=None,
-        help="Substring to match in descriptions (e.g., 'GOOGLE *FI').",
-    )
-    parser.add_argument(
-        "--category",
-        type=str,
-        default=None,
-        help="New category name to assign (e.g., 'Utilities/Phone').",
-    )
-    parser.add_argument(
-        "--no-rule",
-        action="store_true",
-        help="Update existing records without saving a rule for future imports.",
-    )
-    parser.add_argument(
-        "--inspect",
-        type=str,
-        default=None,
-        help="List all transactions under a matching category name (e.g., 'Utilities/Phone').",
-    )
-    parser.add_argument(
-        "--delete-category",
-        type=str,
-        default=None,
-        help="Delete an unused category by path (e.g., 'Shopping/Typo').",
-    )
-    args = parser.parse_args()
-
-    init_db(args.db)
-    with closing(get_connection(args.db)) as conn:
-        if args.inspect:
-            inspect_category_transactions(conn, args.inspect)
-        elif args.delete_category:
-            try:
-                if delete_category(conn, args.delete_category):
-                    print(f"[OK] Deleted unused category '{args.delete_category}'.")
-                else:
-                    print(f"[INFO] Category '{args.delete_category}' not found.")
-            except ValueError as exc:
-                print(f"[ERR] {exc}")
-        elif args.keyword and args.category:
-            recategorize_by_keyword(
-                conn,
-                args.keyword,
-                args.category,
-                save_rule=not args.no_rule,
-            )
-        elif args.keyword or args.category:
-            parser.error("Both --keyword and --category must be provided together.")
-        else:
-            list_all_categories(conn)
-
-
-if __name__ == "__main__":
-    main()

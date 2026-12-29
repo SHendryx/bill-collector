@@ -222,3 +222,49 @@ def process_csv_paths(paths: list[Path], db_path: Path) -> TxImportReport:
 
     print(report.format_summary())
     return report
+
+
+def relink_unmatched_transactions(db_path: Path) -> int:
+    """Scan unlinked transactions in SQLite and attach matching bill_id values.
+
+    Args:
+        db_path: Path to the SQLite database file.
+
+    Returns:
+        Number of previously unlinked transactions matched to a bill.
+    """
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                t.id,
+                t.transaction_date AS "transaction_date [DATE]",
+                t.description,
+                t.amount AS "amount [DECIMAL]",
+                a.number
+            FROM transactions t
+            JOIN accounts a ON t.account_id = a.id
+            WHERE t.bill_id IS NULL
+            """
+        ).fetchall()
+        linked = 0
+        with conn:
+            for row in rows:
+                tx = ParsedTransaction(
+                    "",
+                    row["number"],
+                    "",
+                    row["transaction_date"],
+                    row["description"],
+                    row["amount"],
+                    None,
+                    "",
+                )
+                bill_id = find_matching_bill_id(conn, tx)
+                if bill_id is not None:
+                    conn.execute(
+                        "UPDATE transactions SET bill_id = ? WHERE id = ?",
+                        (bill_id, row["id"]),
+                    )
+                    linked += 1
+        return linked
